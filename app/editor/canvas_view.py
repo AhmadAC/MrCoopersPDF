@@ -621,6 +621,7 @@ class CanvasViewMixin(_Base):
         self.update()
         self._schedule_visible()
         if self._inline_mgr.edit.isVisible():
+            self._inline_mgr.restyle_for_zoom()
             self._inline_mgr.reposition()
 
     def _visible_range(self) -> tuple[int, int]:

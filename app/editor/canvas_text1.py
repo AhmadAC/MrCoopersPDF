@@ -92,7 +92,11 @@ def build_canvas_qfont(
         else 96.0
     )
     dpi_scale = 72.0 / dpi_y
-    fnt.setPointSizeF(max(4.0, float(pt_size) * float(zoom or 1.0) * dpi_scale))
+    # Text must scale linearly with the page (like Word / any PDF viewer): no hard
+    # minimum size and no hinting, otherwise glyphs snap to pixel sizes and look
+    # bigger than the page when zooming.
+    fnt.setPointSizeF(max(0.5, float(pt_size) * float(zoom or 1.0) * dpi_scale))
+    fnt.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     fn_low = (font_name or "").lower()
     if bold or "bold" in fn_low:
         fnt.setBold(True)
@@ -375,7 +379,7 @@ class CanvasInlineTextManager:
 
     def _apply_edit_stylesheet(self, fnt: QFont, bg_style: str) -> None:
         safe_fam = fnt.family().replace('"', "")
-        pt_val = max(4.0, fnt.pointSizeF())
+        pt_val = max(0.5, fnt.pointSizeF())
         weight_css = "bold" if fnt.bold() else "normal"
         style_css = "italic" if fnt.italic() else "normal"
         self.edit.setStyleSheet(
@@ -657,6 +661,13 @@ class CanvasInlineTextManager:
         self.edit.setPalette(pal)
         self.edit.apply_uniform_style(fnt, qcol, preserve_runs=preserve_runs)
         self._apply_viewport_effects(span)
+
+    def restyle_for_zoom(self):
+        """Re-apply the editor font at the current zoom so open text scales with the page."""
+        if self.mode == "insert":
+            self._style_inline_insert(preserve_runs=True)
+        elif self.mode == "edit" and self.span is not None:
+            self._style_inline_edit(self.span, preserve_runs=True)
 
     def reposition(self):
         c = self.canvas

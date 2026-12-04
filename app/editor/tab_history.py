@@ -13,6 +13,20 @@ from app.editor.tab_constants import _MAX_PENDING, _MAX_REDO
 _PDF_ANNOT_TEXT: int = getattr(fitz, "PDF_ANNOT_TEXT", 0)
 
 
+def _has(items: list, item: dict) -> bool:
+    """Identity membership test: two different edits can be equal as dicts, so never use ==."""
+    return any(x is item for x in items)
+
+
+def _drop(items: list, item: dict) -> bool:
+    """Remove ``item`` by identity. Returns True if it was found."""
+    for i, x in enumerate(items):
+        if x is item:
+            del items[i]
+            return True
+    return False
+
+
 def _clone_overlay(ov: dict) -> dict:
     """Deep-clone an overlay dictionary safely preserving geometry objects."""
     cloned = dict(ov)
@@ -145,7 +159,7 @@ class TabHistoryManager:
     def add(self, edit: dict, *, _from_redo: bool = False) -> None:
         if not _from_redo:
             self.redo_stack.clear()
-        if edit not in self.pending:
+        if not _has(self.pending, edit):
             self.pending.append(edit)
         self._trim_overflow()
         self._push_undo_action({"kind": "add", "edit": edit})
@@ -189,7 +203,7 @@ class TabHistoryManager:
     def handle_overlay_committed(self, edit: dict) -> None:
         """Called when an untouched _existing object is moved, resized, or edited for the first time."""
         self.redo_stack.clear()
-        if edit not in self.pending:
+        if not _has(self.pending, edit):
             self.pending.append(edit)
         self._push_undo_action({
             "kind": "modify_existing",
@@ -261,7 +275,7 @@ class TabHistoryManager:
                     if ch.get("_existing"):
                         ch["_deleted"] = True
                         ch["_dirty"] = True
-            if edit not in self.pending:
+            if not _has(self.pending, edit):
                 self.pending.append(edit)
             self._push_undo_action({
                 "kind": "delete_existing",
@@ -269,8 +283,8 @@ class TabHistoryManager:
                 "was_dirty": was_dirty,
             })
         else:
-            if edit in self.pending:
-                self.pending.remove(edit)
+            if _has(self.pending, edit):
+                _drop(self.pending, edit)
             self._push_undo_action({
                 "kind": "delete_new",
                 "edit": edit,
@@ -337,8 +351,8 @@ class TabHistoryManager:
             if not user_items:
                 return
             edit = user_items[-1]
-            if edit in self.pending:
-                self.pending.remove(edit)
+            if _has(self.pending, edit):
+                _drop(self.pending, edit)
             if edit.get("_deleted"):
                 edit["_deleted"] = False
             self.redo_stack.append({"kind": "add", "edit": edit})
@@ -377,14 +391,14 @@ class TabHistoryManager:
         edit = action["edit"]
 
         if kind == "add":
-            if edit in self.pending:
-                self.pending.remove(edit)
+            if _has(self.pending, edit):
+                _drop(self.pending, edit)
             if self.tab._canvas._selected_overlay_idx >= len(self.pending):
                 self.tab._canvas._selected_overlay_idx = -1
 
         elif kind == "modify_existing":
-            if edit in self.pending:
-                self.pending.remove(edit)
+            if _has(self.pending, edit):
+                _drop(self.pending, edit)
             edit["_dirty"] = False
             if edit.get("type") == "group":
                 for ch in edit.get("children", []):
@@ -440,14 +454,14 @@ class TabHistoryManager:
                     if not action.get("was_dirty"):
                         ch["_dirty"] = False
             if not action.get("was_dirty"):
-                if edit in self.pending:
-                    self.pending.remove(edit)
+                if _has(self.pending, edit):
+                    _drop(self.pending, edit)
                 edit["_dirty"] = False
                 self.tab._canvas._selected_overlay_idx = -1
 
         elif kind == "delete_note":
-            if edit in self.pending:
-                self.pending.remove(edit)
+            if _has(self.pending, edit):
+                _drop(self.pending, edit)
             orig_note = action.get("removed_note")
             if isinstance(orig_note, dict):
                 idx = max(0, min(int(action.get("removed_idx", len(self.pending))), len(self.pending)))
@@ -499,7 +513,7 @@ class TabHistoryManager:
         edit = entry["edit"]
 
         if kind == "add":
-            if edit not in self.pending:
+            if not _has(self.pending, edit):
                 self.pending.append(edit)
             self._push_undo_action(entry)
 
@@ -511,7 +525,7 @@ class TabHistoryManager:
                 for ch in edit.get("children", []):
                     if ch.get("_existing"):
                         ch["_dirty"] = True
-            if edit not in self.pending:
+            if not _has(self.pending, edit):
                 self.pending.append(edit)
             self._push_undo_action(entry)
 
@@ -557,8 +571,8 @@ class TabHistoryManager:
             self._push_undo_action(entry)
 
         elif kind == "delete_new":
-            if edit in self.pending:
-                self.pending.remove(edit)
+            if _has(self.pending, edit):
+                _drop(self.pending, edit)
             self.tab._canvas._selected_overlay_idx = -1
             self._push_undo_action(entry)
 
@@ -570,16 +584,16 @@ class TabHistoryManager:
                     if ch.get("_existing"):
                         ch["_deleted"] = True
                         ch["_dirty"] = True
-            if edit not in self.pending:
+            if not _has(self.pending, edit):
                 self.pending.append(edit)
             self.tab._canvas._selected_overlay_idx = -1
             self._push_undo_action(entry)
 
         elif kind == "delete_note":
             orig_note = entry.get("removed_note")
-            if isinstance(orig_note, dict) and orig_note in self.pending:
-                self.pending.remove(orig_note)
-            if edit not in self.pending:
+            if isinstance(orig_note, dict) and _has(self.pending, orig_note):
+                _drop(self.pending, orig_note)
+            if not _has(self.pending, edit):
                 self.pending.append(edit)
             self._push_undo_action(entry)
 
