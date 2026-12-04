@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTextEdit
 )
 
+from app.view_memory import install_viewer_view_memory
 from app.constants import TEXT_SEC
 from app.i18n import t, _CONFIG_PATH
 from app.utils import (
@@ -329,6 +330,7 @@ class PdfViewerPanel(PanelHistoryMixin, PanelPageOpsMixin, PanelSearchPrintMixin
         sc_find.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         sc_esc = QShortcut(QKeySequence("Escape"), self._search_input, self._close_search)
         sc_esc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        install_viewer_view_memory(self)
 
     def set_scrollbars_hidden(self, hidden: bool) -> None:
         """Make scrollbars invisible (used in split screen mode) while preserving wheel and keyboard scrolling."""

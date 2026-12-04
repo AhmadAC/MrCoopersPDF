@@ -16,6 +16,7 @@ from app.editor.dialogs import _SignatureDialog, load_signature_pixmap
 from app.editor.tab_operations import cleanup_signature_temp_file, load_form_fields
 from app.i18n import t
 from app.pdf_password import authenticate_fitz
+from app.view_memory import push_editor_view_to_viewer, remembered_viewer_view
 
 if TYPE_CHECKING:
     from app.editor.canvas import PdfEditCanvas
@@ -107,7 +108,7 @@ class TabDocumentMixin(_Base):
                 for e in entries
             ]
 
-        return {
+        view = {
             "page_idx": src_page,
             "zoom_factor": zf,
             "anchor": anchor,
@@ -115,6 +116,9 @@ class TabDocumentMixin(_Base):
             "sidebar_collapsed": bool(getattr(viewer, "_pages_sidebar_collapsed", False)),
             "sidebar_width": int(getattr(viewer, "_saved_sidebar_width", 220) or 220),
         }
+        # A hidden viewer's scrollbars are not reliable: use the position saved when it was hidden.
+        view.update(remembered_viewer_view(viewer) or {})
+        return view
 
     def _sync_sidebar_from_viewer_view(self, viewer_view: dict) -> None:
         if "sidebar_collapsed" not in viewer_view:
@@ -141,6 +145,7 @@ class TabDocumentMixin(_Base):
         """Apply a captured viewer view (sidebar, page, zoom, scroll anchor) to the active editor canvas."""
         if not viewer_view:
             return
+        self._view_stale = False
         self._scroll_restore_token = getattr(self, "_scroll_restore_token", 0) + 1
         self._sync_sidebar_from_viewer_view(viewer_view)
 
@@ -266,6 +271,10 @@ class TabDocumentMixin(_Base):
             self._signature_path = saved.get("signature_path")
             self._history.rebuild_pending_list()
             target_zoom_factor = saved.get("zoom_factor", 1.0)
+            if viewer_view is not None:
+                self._page_idx = int(viewer_view.get("page_idx", 0) or 0)
+                target_zoom_factor = float(viewer_view.get("zoom_factor", 1.0) or 1.0)
+                initial_anchor = viewer_view.get("anchor")
         else:
             self._drop_out.set_path(p)
             self._pending.clear()
@@ -341,11 +350,18 @@ class TabDocumentMixin(_Base):
         if not path:
             return
         norm_p = os.path.abspath(path)
-        viewer_view = self._capture_viewer_view(path)
         if self._doc_path and os.path.abspath(self._doc_path) == norm_p:
-            if viewer_view is not None:
-                self._apply_viewer_view(viewer_view)
+            # Only take the viewer's position if the editor was away; otherwise keep our own place.
+            if getattr(self, "_view_stale", True):
+                viewer_view = self._capture_viewer_view(path)
+                if viewer_view is not None:
+                    self._apply_viewer_view(viewer_view)
+            self._view_stale = False
             return
+        if not getattr(self, "_view_stale", True):
+            push_editor_view_to_viewer(self)
+        viewer_view = self._capture_viewer_view(path)
+        self._view_stale = False
         self._save_current_doc_state()
         self._load_pdf(path, viewer_view=viewer_view)
 

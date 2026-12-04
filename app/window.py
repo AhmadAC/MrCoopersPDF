@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from app.mode_shortcuts import install_mode_shortcuts
 from app.command_palette import CommandPalette
 from app.constants import ACCENT, APP_VERSION, TEXT_SEC, _LQ
 from app.i18n import _CONFIG_PATH, t
@@ -501,6 +502,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
 
         # ── Global Keyboard Shortcuts ─────────────────────────────────────
         QShortcut(QKeySequence("Alt+P"), self, self._show_command_palette)
+        install_mode_shortcuts(self)
         QShortcut(QKeySequence("Ctrl+Shift+P"), self, self._show_command_palette)
         QShortcut(QKeySequence("Ctrl+Shift+T"), self, self._show_manage_tabs_dialog)
 

@@ -109,6 +109,21 @@ class AnnotationEventsMixin(_Base):
         return ow, oh
 
     def contextMenuEvent(self, e) -> None:
+        box = self._active_box
+        if box is not None and self._tool == ToolMode.TYPE:
+            if not box.rect.contains(QPointF(self._untransformed_point(e.pos()))):
+                # First right-click away from an open text box only leaves Add Text mode.
+                if not box.text.strip():
+                    self._remove_box(box)
+                self._active_box = None
+                self._clear_text_selection()
+                self._blink_timer.stop()
+                select_fn = getattr(self.parentWidget(), "_on_tool_selected", None)
+                if callable(select_fn):
+                    select_fn(int(ToolMode.POINTER))
+                self.update()
+                e.accept()
+                return
         if self._active_box is not None and not self._active_box.text.strip():
             self._remove_box(self._active_box)
             self._active_box = None

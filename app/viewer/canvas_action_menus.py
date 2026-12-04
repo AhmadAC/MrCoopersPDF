@@ -579,7 +579,7 @@ class CanvasActionMenuBuilder:
 
         act_add_text = menu.addAction(
             svg_icon(SVG_PLUS_CIRCLE, color=ACCENT, size=15),
-            "Add Text",
+            "Add Text\tAlt+T",
         )
         act_add_text.triggered.connect(lambda _=False: self._route_to_edit_tool("add", pos))
 
@@ -592,7 +592,7 @@ class CanvasActionMenuBuilder:
 
         act_draw_hi_rect = menu.addAction(
             svg_icon(SVG_VECTOR_SQUARE, color=ACCENT, size=15),
-            "Draw Highlight (Rectangle)",
+            "Draw Highlight (Rectangle)\tAlt+H",
         )
         act_draw_hi_rect.triggered.connect(
             lambda _=False: c.set_rect_highlight_mode(True, self._current_hi_color, self._current_hi_opacity)

@@ -257,10 +257,12 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
         self.setCursor(Qt.CursorShape.BlankCursor)
 
         for seq, fn in [
-            ("Ctrl++", self._zoom_in),
-            ("Ctrl+=", self._zoom_in),
-            ("Ctrl+-", self._zoom_out),
-            ("Ctrl+_", self._zoom_out),
+            ("Ctrl++", self._ctrl_plus),
+            ("Ctrl+=", self._ctrl_plus),
+            ("Ctrl+-", self._ctrl_minus),
+            ("Ctrl+_", self._ctrl_minus),
+            ("Alt+T", lambda: self._toggle_tool(ToolMode.TYPE)),
+            ("Alt+H", lambda: self._toggle_tool(ToolMode.HIGHLIGHTER)),
             ("Ctrl+0", self._zoom_reset),
         ]:
             sc = QShortcut(QKeySequence(seq), self, fn)
@@ -343,8 +345,8 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
         tool_defs = [
             (ToolMode.POINTER, "Pointer / Select", SVG_POINTER),
             (ToolMode.PEN, "Pen", SVG_PEN),
-            (ToolMode.HIGHLIGHTER, "Highlighter", SVG_HIGHLIGHTER),
-            (ToolMode.TYPE, "Text Box", SVG_FONT),
+            (ToolMode.HIGHLIGHTER, "Highlighter\tAlt+H", SVG_HIGHLIGHTER),
+            (ToolMode.TYPE, "Text Box\tAlt+T", SVG_FONT),
             (ToolMode.LASER, "Laser Pointer", SVG_DOT_CIRCLE),
             (ToolMode.ERASER, "Eraser", SVG_ERASER),
         ]
@@ -586,6 +588,26 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
         else:
             self.setCursor(Qt.CursorShape.BlankCursor)
         self._show_hud()
+
+    def _toggle_tool(self, mode: ToolMode):
+        """Select a tool, or return to the default pointer if it is already active."""
+        target = ToolMode.POINTER if self._overlay.tool() == int(mode) else mode
+        self._on_tool_selected(int(target))
+        self.setFocus()
+
+    def _ctrl_plus(self):
+        """Ctrl + : enlarge the selected text box, otherwise zoom in."""
+        if self._overlay._active_box is not None:
+            self._overlay._scale_active_box(1.10)
+        else:
+            self._zoom_in()
+
+    def _ctrl_minus(self):
+        """Ctrl - : shrink the selected text box, otherwise zoom out."""
+        if self._overlay._active_box is not None:
+            self._overlay._scale_active_box(0.90)
+        else:
+            self._zoom_out()
 
     def _on_color_selected(self, color):
         self._overlay.set_pen_color(color)

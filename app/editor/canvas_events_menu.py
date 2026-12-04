@@ -257,7 +257,7 @@ class CanvasContextMenuMixin:
             fx = tab._current_text_effects() if tab and hasattr(tab, "_current_text_effects") else None
             c.begin_inline_text_insert(page_idx, pdf_pt, sz, col, font=f_name, bold=is_b, italic=is_i, effects=fx)
 
-        act_add_text = menu.addAction(svg_icon(SVG_FONT, color=ACCENT, size=15), "Add Text")
+        act_add_text = menu.addAction(svg_icon(SVG_FONT, color=ACCENT, size=15), "Add Text\tAlt+T")
         act_add_text.triggered.connect(lambda _=False: _trigger_add_text())
 
         act_edit_text = menu.addAction(svg_icon(SVG_EDIT, color=ACCENT, size=15), "Edit Text")
@@ -305,7 +305,7 @@ class CanvasContextMenuMixin:
 
         menu.addSeparator()
 
-        act_draw_hi_rect = menu.addAction(svg_icon(SVG_VECTOR_SQUARE, color=ACCENT, size=15), "Draw Highlight (Rectangle)")
+        act_draw_hi_rect = menu.addAction(svg_icon(SVG_VECTOR_SQUARE, color=ACCENT, size=15), "Draw Highlight (Rectangle)\tAlt+H")
         act_draw_hi_rect.triggered.connect(
             lambda _=False: (
                 _activate_mode(4),

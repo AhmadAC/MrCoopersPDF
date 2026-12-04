@@ -476,6 +476,10 @@ class _SelectCanvas(QWidget):
         if not self._doc or self._doc.page_count <= 0:
             return
 
+        # Cancel renders still in flight for the previous layout (they would be the wrong size).
+        self._gen += 1
+        self._pending.clear()
+
         vp_w = self.get_viewport_width()
 
         first_src_idx = self._page_order[0] if self._page_order is not None and len(self._page_order) > 0 else 0

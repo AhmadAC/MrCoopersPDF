@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QTextEdit
 from shiboken6 import isValid
 
 from app.constants import ACCENT
+from app.editor.canvas_inline_keys import handle_inline_ctrl_key, note_focus_lost
 
 _EFFECT_KEYS = (
     "shadow_enabled",
@@ -799,6 +800,7 @@ class CanvasInlineTextManager:
 
             changed = (
                 new_text != original
+                or bool(span.get("_moved"))
                 or effective_color != orig_col
                 or runs_to_store != orig_runs
                 or font_name != orig_font
@@ -937,6 +939,8 @@ class CanvasInlineTextManager:
 
     def handle_event_filter(self, obj, event) -> bool:
         if obj is self.edit:
+            if handle_inline_ctrl_key(self, event):
+                return True
             etype = event.type()
             if etype == QEvent.Type.ShortcutOverride:
                 mods = event.modifiers()
@@ -973,6 +977,7 @@ class CanvasInlineTextManager:
                     self.commit()
                     return True
             elif etype == QEvent.Type.FocusOut:
+                note_focus_lost(self.canvas)
                 self.commit()
                 return False
         return False

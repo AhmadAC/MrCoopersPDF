@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import fitz
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 
+from app.editor.canvas_inline_keys import exit_text_box_on_right_click
 from app.editor.canvas_events_helpers import (
     _find_tab_editar,
     _overlay_geometry_changed,
@@ -117,6 +118,9 @@ class CanvasPressReleaseMixin:
         pos = e.position().toPoint()
         c.setFocus()
         self._started_untouched_drag = False
+
+        if exit_text_box_on_right_click(c, e):
+            return
 
         if c._placing_signature:
             if e.button() == Qt.MouseButton.RightButton:

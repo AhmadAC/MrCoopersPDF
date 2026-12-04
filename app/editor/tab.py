@@ -54,6 +54,7 @@ from app.editor.tab_operations import (
 from app.editor.tab_ui import setup_editor_ui, update_tab_theme
 from app.i18n import t
 from app.utils import _paint_bg
+from app.view_memory import install_editor_view_memory
 from app.viewer.thumbnails import ThumbnailPanel
 from app.widgets import ColorPickerButton, DropFileEdit, FocusComboBox, FocusSpinBox
 
@@ -182,6 +183,7 @@ class TabEditar(TabNavMixin, TabDocumentMixin, TabActionsMixin, QWidget):
         self._doc_states: dict[str, dict] = {}
         self._history = TabHistoryManager(self)
         setup_editor_ui(self)
+        install_editor_view_memory(self)
 
         self._canvas.rect_selected.connect(self._on_rect)
         self._canvas.text_highlight_selected.connect(self._on_text_highlight_selected)
@@ -351,4 +353,3 @@ class TabEditar(TabNavMixin, TabDocumentMixin, TabActionsMixin, QWidget):
         if hasattr(self, "_cleanup_editor_temp_files"):
             self._cleanup_editor_temp_files()
         super().closeEvent(event)
-

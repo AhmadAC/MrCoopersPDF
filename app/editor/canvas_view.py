@@ -547,6 +547,11 @@ class CanvasViewMixin(_Base):
         if anchor is None and self._pending_anchor is not None:
             anchor = self._pending_anchor
 
+        # Renders still in flight were sized for the previous layout: cancel them so every
+        # page is rendered again at the new zoom instead of keeping a stretched, blurry one.
+        self._gen += 1
+        self._pending.clear()
+
         sa = self._get_scroll_area()
         if sa and sa.viewport() and sa.viewport().width() > 100:
             avail = sa.viewport().width() - 8
@@ -698,5 +703,3 @@ class CanvasViewMixin(_Base):
             if min_pt > 0.0 and (r.width < min_pt or r.height < min_pt):
                 return None
         return r
-
-
