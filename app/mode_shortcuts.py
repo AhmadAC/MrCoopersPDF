@@ -1,5 +1,5 @@
 # app/mode_shortcuts.py
-"""PDF_Editor - Alt+T (Add Text) and Alt+H (Area Highlight) toggle shortcuts for the main window."""
+"""PDF_Editor - Alt+T (Add Text), Alt+H (Area Highlight) and Alt+D (Draw) toggle shortcuts for the main window."""
 
 from __future__ import annotations
 
@@ -8,16 +8,21 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 
-from app.editor.tab_constants import _MODE_HIGHLIGHT_RECT, _MODE_SELECT, _MODE_TEXT
+from app.editor.tab_constants import _MODE_DRAW, _MODE_HIGHLIGHT_RECT, _MODE_SELECT, _MODE_TEXT
 from app.i18n import get_highlight_opacity
 
 ADD_TEXT_SEQ = "Alt+T"
 AREA_HIGHLIGHT_SEQ = "Alt+H"
+DRAW_SEQ = "Alt+D"
 
 
 def install_mode_shortcuts(win: Any) -> None:
     """Register the toggle shortcuts on the main window."""
-    for seq, fn in ((ADD_TEXT_SEQ, toggle_add_text), (AREA_HIGHLIGHT_SEQ, toggle_area_highlight)):
+    for seq, fn in (
+        (ADD_TEXT_SEQ, toggle_add_text),
+        (AREA_HIGHLIGHT_SEQ, toggle_area_highlight),
+        (DRAW_SEQ, toggle_draw),
+    ):
         sc = QShortcut(QKeySequence(seq), win)
         sc.setContext(Qt.ShortcutContext.WindowShortcut)
         sc.setAutoRepeat(False)
@@ -86,3 +91,24 @@ def toggle_area_highlight(win: Any) -> None:
         builder._current_hi_opacity = opacity
         canvas.set_rect_highlight_mode(True, builder._current_hi_color, opacity)
         canvas.setFocus()
+
+
+def toggle_draw(win: Any) -> None:
+    """Enter Draw (freehand pen) mode, or return to the default selection tool if already in it."""
+    tab = _active_editor(win)
+    if tab is not None:
+        canvas = tab._canvas
+        if tab._mode_idx == _MODE_DRAW and canvas._draw_mode:
+            tab._set_mode_by_idx(_MODE_SELECT)
+        else:
+            tab._set_mode_by_idx(_MODE_DRAW)
+        canvas.setFocus()
+        return
+    canvas = _active_viewer_canvas(win)
+    if canvas is None:
+        return
+    canvas.set_rect_highlight_mode(False)
+    canvas._interaction.menu_builder._route_to_edit_tool("draw", None)
+    tab = _active_editor(win)
+    if tab is not None:
+        tab._canvas.setFocus()

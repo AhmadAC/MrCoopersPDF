@@ -321,7 +321,7 @@ class CanvasContextMenuMixin:
             )
         )
 
-        act_draw_pen = menu.addAction(svg_icon(SVG_PEN, color=ACCENT, size=15), "Draw (Freehand Pen)")
+        act_draw_pen = menu.addAction(svg_icon(SVG_PEN, color=ACCENT, size=15), "Draw (Freehand Pen)\tAlt+D")
         act_draw_pen.triggered.connect(
             lambda _=False: (
                 _activate_mode(8),

@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, Any
 
 import fitz
 from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QPlainTextEdit, QTextEdit
+
+from app.editor.tab_constants import _MODE_DRAW, _MODE_HIGHLIGHT, _MODE_HIGHLIGHT_RECT
 
 from app.editor.canvas_events_helpers import (
     _find_tab_editar,
@@ -66,9 +69,45 @@ class CanvasMoveKeyMixin:
         sy1 = yo + int(r.y1 * z)
         return QRect(sx0, sy0, max(1, sx1 - sx0), max(1, sy1 - sy0)).contains(pos)
 
+    def _track_draw_cursor(self, pos: QPoint) -> None:
+        """Remember the pointer position for the brush circle and repaint only the affected area."""
+        c = self.canvas
+        old = getattr(c, "_draw_cursor_pos", None)
+        c._draw_cursor_pos = pos
+        r = int(max(1.0, float(c._draw_width) * float(c._zoom or 1.0)) / 2.0) + 4
+        for pt in (old, pos):
+            if pt is not None:
+                c.update(QRect(pt.x() - r, pt.y() - r, 2 * r + 1, 2 * r + 1))
+        self._focus_canvas_for_keys()
+
+    def _focus_canvas_for_keys(self) -> None:
+        """Take keyboard focus while hovering so the tool's plain-key shortcuts (1-0 colors, [ and ] size)
+        work without a click, but never steal it from a field the user is typing in."""
+        c = self.canvas
+        if not c.hasFocus():
+            fw = QApplication.focusWidget()
+            if not isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+                c.setFocus(Qt.FocusReason.MouseFocusReason)
+
+    def _step_draw_width(self, delta: int) -> None:
+        """Grow/shrink the brush by ``delta``, going through the tool-panel slider so both stay in sync."""
+        c = self.canvas
+        tab = _find_tab_editar(c)
+        slider = getattr(tab, "_draw_width_slider", None) if tab is not None else None
+        if slider is not None:
+            slider.setValue(max(slider.minimum(), min(slider.maximum(), slider.value() + delta)))
+        else:
+            c.set_draw_mode(True, width=max(1, min(12, int(c._draw_width) + delta)))
+        c.update()
+
     def handle_mouse_move(self, e) -> None:
         c = self.canvas
         pos = e.position().toPoint()
+
+        if c._draw_mode:
+            self._track_draw_cursor(pos)
+        elif getattr(c, "_highlight_mode", False):
+            self._focus_canvas_for_keys()
 
         if c._placing_signature:
             c._sig_cursor_pos = pos
@@ -226,6 +265,40 @@ class CanvasMoveKeyMixin:
         c = self.canvas
         key = e.key()
         modifiers = e.modifiers()
+
+        # Draw tool: [ shrinks and ] grows the brush; holding the key repeats (auto-repeat key events).
+        if c._draw_mode and key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight):
+            ctrl_only = bool(modifiers & Qt.KeyboardModifier.ControlModifier) and not (
+                modifiers & Qt.KeyboardModifier.AltModifier
+            )
+            if not ctrl_only and not (modifiers & Qt.KeyboardModifier.MetaModifier):
+                self._step_draw_width(-1 if key == Qt.Key.Key_BracketLeft else 1)
+                e.accept()
+                return
+
+        # Draw / Highlight Text / Highlight Area: plain 1-0 (no Ctrl needed) change the color.
+        if (
+            Qt.Key.Key_0 <= key <= Qt.Key.Key_9
+            and not (
+                modifiers
+                & (
+                    Qt.KeyboardModifier.ControlModifier
+                    | Qt.KeyboardModifier.AltModifier
+                    | Qt.KeyboardModifier.MetaModifier
+                    | Qt.KeyboardModifier.ShiftModifier
+                )
+            )
+            and (c._draw_mode or getattr(c, "_highlight_mode", False))
+        ):
+            tab = _find_tab_editar(c)
+            if (
+                tab is not None
+                and hasattr(tab, "_apply_color_shortcut")
+                and getattr(tab, "_mode_idx", -1) in (_MODE_DRAW, _MODE_HIGHLIGHT, _MODE_HIGHLIGHT_RECT)
+                and tab._apply_color_shortcut(key - Qt.Key.Key_0)
+            ):
+                e.accept()
+                return
 
         if (modifiers & Qt.KeyboardModifier.ControlModifier) and key == Qt.Key.Key_R and not (
             modifiers & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)

@@ -11,11 +11,6 @@ from PySide6.QtWidgets import QWidget
 
 from app.constants import BG_INNER, _LN
 
-try:
-    from app.editor.canvas_render1 import _get_icon_cursor
-except ImportError:
-    from .canvas_render1 import _get_icon_cursor  # type: ignore
-
 if TYPE_CHECKING:
     _Base = QWidget
 else:
@@ -38,6 +33,7 @@ class CanvasModesMixin(_Base):
         _draw_mode: bool
         _draw_color: tuple
         _draw_width: int
+        _draw_cursor_pos: Any
         _text_mode: bool
         _text_submode: str
         _selected_overlay_idx: int
@@ -152,6 +148,7 @@ class CanvasModesMixin(_Base):
         return bool(self._text_mode and getattr(self, "_text_submode", "edit") == "add")
 
     def set_draw_mode(self, active: bool, color=None, width=None):
+        was_active = bool(self._draw_mode)
         self._draw_mode = active
         if color is not None:
             self._draw_color = color
@@ -165,10 +162,14 @@ class CanvasModesMixin(_Base):
             self._select_mode = False
             self._selected_overlay_idx = -1
             self._overlay_mgr.discard_untouched_existing()
-            self.setCursor(_get_icon_cursor("fa5s.pen", 4, 4, size=28, rotate=90))
+            # No pen icon: the brush circle is painted live under the pointer (see canvas_painter1).
+            if not was_active:
+                self._draw_cursor_pos = None
+            self.setCursor(Qt.CursorShape.BlankCursor)
         else:
             self._current_stroke = None
             self._stroke_page = -1
+            self._draw_cursor_pos = None
             if (
                 not self._text_mode
                 and not self._placing_signature

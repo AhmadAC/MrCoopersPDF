@@ -835,6 +835,28 @@ class CanvasPainter:
                 path.lineTo(pts[-1][0], pts[-1][1])
             p.drawPath(path)
 
+        # 5b. Draw-tool cursor: a circle with the exact brush diameter (width x zoom) in the brush color
+        cur_pos = getattr(canvas, "_draw_cursor_pos", None)
+        if canvas._draw_mode and cur_pos is not None:
+            col = canvas._draw_color
+            qcol = QColor(int(col[0] * 255), int(col[1] * 255), int(col[2] * 255))
+            diameter = max(1.0, float(canvas._draw_width) * float(canvas._zoom or 1.0))
+            radius = diameter / 2.0
+            center = QPointF(cur_pos.x() + 0.5, cur_pos.y() + 0.5)
+            lum = 0.299 * qcol.red() + 0.587 * qcol.green() + 0.114 * qcol.blue()
+            ring = QColor(255, 255, 255) if lum < 140 else QColor(0, 0, 0)
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qcol)
+            p.drawEllipse(center, radius, radius)
+            # Thin contrasting ring just outside the true size so the circle stays visible on any
+            # background without changing the brush diameter.
+            p.setPen(QPen(ring, 1.0))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(center, radius + 0.5, radius + 0.5)
+            p.restore()
+
         # 6. Drag selection / highlight preview
         if getattr(canvas, "_highlight_mode", False) and (canvas._drag_start is not None or canvas._drag_rect is not None):
             hi_c = getattr(canvas, "_highlight_color", (1.0, 1.0, 0.0))

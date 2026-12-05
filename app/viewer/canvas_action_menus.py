@@ -606,7 +606,7 @@ class CanvasActionMenuBuilder:
 
         act_draw = menu.addAction(
             svg_icon(SVG_PEN, color=ACCENT, size=15),
-            "Draw (Freehand Pen)",
+            "Draw (Freehand Pen)\tAlt+D",
         )
         act_draw.triggered.connect(lambda _=False: self._route_to_edit_tool("draw", pos))
 

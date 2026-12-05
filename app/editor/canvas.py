@@ -176,6 +176,9 @@ class PdfEditCanvas(CanvasModesMixin, CanvasOverlayOpsMixin, CanvasViewMixin, QW
         self._stamp_color: tuple = (0.0, 0.0, 0.0)
         self._stamp_size: float = 20.0
 
+        # Draw tool: live position of the circular brush cursor (None = pointer not over the canvas)
+        self._draw_cursor_pos: QPoint | None = None
+
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -249,6 +252,12 @@ class PdfEditCanvas(CanvasModesMixin, CanvasOverlayOpsMixin, CanvasViewMixin, QW
 
     def mouseReleaseEvent(self, e):
         self._event_handler.handle_mouse_release(e)
+
+    def leaveEvent(self, e):
+        if getattr(self, "_draw_cursor_pos", None) is not None:
+            self._draw_cursor_pos = None
+            self.update()
+        super().leaveEvent(e)
 
     def keyPressEvent(self, e):
         if (

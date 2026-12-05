@@ -155,6 +155,10 @@ class TabModesActionsMixin(_Base):
         if self._mode_idx in (_MODE_HIGHLIGHT, _MODE_HIGHLIGHT_RECT) and getattr(c, "_highlight_mode", False):
             return self._apply_highlighter_color(color_name, col)
 
+        # 1c. Draw (pen) tool active -> change the brush color
+        if self._mode_idx == _MODE_DRAW and getattr(c, "_draw_mode", False):
+            return self._apply_draw_color(color_name, col)
+
         # 2. A canvas overlay is currently selected -> update its color immediately
         sel_idx = getattr(c, "_selected_overlay_idx", -1)
         if 0 <= sel_idx < len(c._overlays):
@@ -265,6 +269,24 @@ class TabModesActionsMixin(_Base):
                 mb._current_hi_color = col
 
         self._show_color_status(f"Highlight color set to {color_name}", col)
+        return True
+
+    def _apply_draw_color(self, color_name: str, col: tuple[float, float, float]) -> bool:
+        """Ctrl+1..0 while the Draw tool is active: recolor the brush (circle cursor and new strokes)."""
+        c = self._canvas
+        # Block signals so the picker's color_changed handler doesn't re-enter set_draw_mode.
+        btn = getattr(self, "_draw_color_cb", None)
+        if btn is not None:
+            btn.blockSignals(True)
+            btn.set_color(col)
+            btn.blockSignals(False)
+        c.set_draw_mode(
+            True,
+            color=col,
+            width=self._draw_width_slider.value() if hasattr(self, "_draw_width_slider") else None,
+        )
+        c.update()
+        self._show_color_status(f"Draw color set to {color_name}", col)
         return True
 
     def _show_color_status(self, msg: str, col: tuple[float, float, float]) -> None:
