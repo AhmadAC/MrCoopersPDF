@@ -1,5 +1,5 @@
 # app/viewer/annotation_layer.py
-"""PDF_Editor – Annotation overlay facade for presentation mode coordinating strokes, text boxes, tools, and undo/redo."""
+"""MrCoopersPDF – Annotation overlay facade for presentation mode coordinating strokes, text boxes, tools, and undo/redo."""
 
 from __future__ import annotations
 

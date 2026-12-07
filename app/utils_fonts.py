@@ -1,5 +1,5 @@
 # app/utils_fonts.py
-"""PDF_Editor – Multi-platform system font discovery, caching, and font file resolution."""
+"""MrCoopersPDF – Multi-platform system font discovery, caching, and font file resolution."""
 
 from __future__ import annotations
 

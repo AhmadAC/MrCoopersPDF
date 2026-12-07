@@ -1,6 +1,6 @@
 
 # app/viewer/panel.py
-"""PDF_Editor – PdfViewerPanel: PDF viewer with drag & drop, text selection, SVG icons, signatures, and thumbnail multi-page actions."""
+"""MrCoopersPDF – PdfViewerPanel: PDF viewer with drag & drop, text selection, SVG icons, signatures, and thumbnail multi-page actions."""
 import contextlib
 import json
 import logging

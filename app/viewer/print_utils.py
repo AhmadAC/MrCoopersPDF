@@ -1,5 +1,5 @@
 # app/viewer/print_utils.py
-"""PDF_Editor – Utility functions and widgets for the print dialog."""
+"""MrCoopersPDF – Utility functions and widgets for the print dialog."""
 import os
 import sys
 from PySide6.QtWidgets import QComboBox, QSpinBox, QDoubleSpinBox

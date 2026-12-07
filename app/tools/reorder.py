@@ -1,5 +1,5 @@
 # app/tools/reorder.py
-"""PDF_Editor – TabReordenar: reorder PDF pages tool with SVG icons."""
+"""MrCoopersPDF – TabReordenar: reorder PDF pages tool with SVG icons."""
 
 import contextlib
 import os

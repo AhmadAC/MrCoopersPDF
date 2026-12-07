@@ -1,4 +1,4 @@
-"""PDF_Editor – Auto-updater module."""
+"""MrCoopersPDF – Auto-updater module."""
 
 import contextlib
 import json
@@ -96,7 +96,7 @@ class _Signals(QObject):
 
 
 def is_msix_install() -> bool:
-    """Detect if PDF_Editor is running inside a Windows App Package (MSIX/AppX).
+    """Detect if MrCoopersPDF is running inside a Windows App Package (MSIX/AppX).
 
     Returns True for MSIX installs (Microsoft Store), False for NSIS
     installer / portable .exe / non-Windows platforms.
@@ -170,7 +170,7 @@ def check_for_update(cancel_holder: dict | None = None) -> dict | None:
       automatically by default, so an in-app notification is redundant.
       The short-circuit is also load-bearing for safety: without it the
       NSIS branch below would try to download and run
-      ``PDF_EditorSetup.exe`` inside the AppContainer sandbox, which cannot
+      ``MrCoopersPDFSetup.exe`` inside the AppContainer sandbox, which cannot
       execute it and would otherwise leave the user with two parallel
       installations.
     """
@@ -179,7 +179,7 @@ def check_for_update(cancel_holder: dict | None = None) -> dict | None:
     if is_system_install():
         return None
     try:
-        req = urllib.request.Request(_API_URL, headers={"User-Agent": "PDF_Editor"})
+        req = urllib.request.Request(_API_URL, headers={"User-Agent": "MrCoopersPDF"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             if cancel_holder is not None:
                 cancel_holder["resp"] = resp
@@ -196,7 +196,7 @@ def check_for_update(cancel_holder: dict | None = None) -> dict | None:
             return data
     except Exception:
         # Don't surface to UI (silent background check), but log to
-        # PDF_Editor.log so we can diagnose "user X never sees updates"
+        # MrCoopersPDF.log so we can diagnose "user X never sees updates"
         # reports (rate-limit 403, DNS failures, malformed JSON, etc.).
         import logging
         logging.getLogger("updater").debug(
@@ -213,11 +213,11 @@ def check_for_update(cancel_holder: dict | None = None) -> dict | None:
 def _find_asset(release: dict) -> dict | None:
     """Find the correct asset for the current platform."""
     if sys.platform == "win32":
-        name = "PDF_EditorSetup.exe"
+        name = "MrCoopersPDFSetup.exe"
     elif sys.platform == "darwin":
-        name = "PDF_Editor-macOS.dmg"
+        name = "MrCoopersPDF-macOS.dmg"
     else:
-        name = "PDF_Editor-Linux.tar.gz"
+        name = "MrCoopersPDF-Linux.tar.gz"
     for asset in release.get("assets", []):
         if asset["name"] == name:
             return asset
@@ -229,8 +229,8 @@ def _get_expected_hash(release: dict, asset_name: str) -> str | None:
 
     Expects lines of the form "<sha256>  <filename>". The filename must
     match exactly (not as a substring) so a stray line like
-    "<hash>  PDF_EditorSetup.exe.old" cannot poison the hash for
-    "PDF_EditorSetup.exe".
+    "<hash>  MrCoopersPDFSetup.exe.old" cannot poison the hash for
+    "MrCoopersPDFSetup.exe".
     """
     body = release.get("body") or ""
     for line in body.splitlines():
@@ -277,7 +277,7 @@ def _download(url: str, dest: str, signals: _Signals, expected_hash: str | None 
         # touch a local file:// path before the hash gate runs.
         if not url.lower().startswith("https://"):
             raise ValueError(f"Refusing insecure download URL (not https): {url}")
-        req = urllib.request.Request(url, headers={"User-Agent": "PDF_Editor"})
+        req = urllib.request.Request(url, headers={"User-Agent": "MrCoopersPDF"})
         # Connect-phase timeout intentionally kept short so cancel during
         # TLS handshake (where cancel_holder["resp"] is still None) doesn't
         # leave the worker blocked for the full 60s default. Once urlopen
@@ -375,7 +375,7 @@ def _apply_update_unix(downloaded: str):
     # on a different volume from /usr/bin on Linux installs — rename
     # then ENOXDEV; move falls back to copy+delete transparently.
     backup_fd, backup = tempfile.mkstemp(
-        suffix=".PDF_Editor-backup", prefix=os.path.basename(current) + ".")
+        suffix=".MrCoopersPDF-backup", prefix=os.path.basename(current) + ".")
     os.close(backup_fd)
     # mkstemp pre-creates an empty file; remove so shutil.move can
     # rename current onto the same name without "destination exists".
@@ -396,7 +396,7 @@ def _apply_update_unix(downloaded: str):
                         extracted = os.path.abspath(os.path.join(dest_dir, m.name))
                         if not extracted.startswith(abs_dest + os.sep) and extracted != abs_dest:
                             raise ValueError(f"Path traversal detected: {m.name}")
-                        if m.name != "PDF_Editor":
+                        if m.name != "MrCoopersPDF":
                             raise ValueError(f"Unexpected member: {m.name}")
                     # Safe to extract after full validation
                     for m in tar.getmembers():
@@ -409,9 +409,9 @@ def _apply_update_unix(downloaded: str):
                         extracted = os.path.abspath(os.path.join(dest_dir, info.filename))
                         if not extracted.startswith(abs_dest + os.sep) and extracted != abs_dest:
                             raise ValueError(f"Path traversal detected: {info.filename}")
-                        if info.filename != "PDF_Editor":
+                        if info.filename != "MrCoopersPDF":
                             raise ValueError(f"Unexpected member: {info.filename}")
-                    zf.extract("PDF_Editor", dest_dir)
+                    zf.extract("MrCoopersPDF", dest_dir)
             else:
                 shutil.copy2(downloaded, current)
             os.chmod(current, os.stat(current).st_mode | stat.S_IEXEC)
@@ -441,7 +441,7 @@ class UpdateDialog(QDialog):
         tag = release.get("tag_name", "?")
 
         from app.i18n import t as _t
-        self.setWindowTitle(f"PDF_Editor — {_t('update.dialog_title')}")
+        self.setWindowTitle(f"MrCoopersPDF — {_t('update.dialog_title')}")
         self.setMinimumSize(520, 420)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
@@ -530,7 +530,7 @@ class UpdateDialog(QDialog):
 
         # Use unique temp file to avoid permission errors from prior attempts
         suffix = os.path.splitext(self._asset["name"])[1] or ".tmp"
-        fd, self._dest = tempfile.mkstemp(suffix=suffix, prefix="PDF_Editor_update_")
+        fd, self._dest = tempfile.mkstemp(suffix=suffix, prefix="MrCoopersPDF_update_")
         os.close(fd)
         url = self._asset["browser_download_url"]
         expected_hash = _get_expected_hash(self._release, self._asset["name"])
@@ -634,7 +634,7 @@ class UpdateDialog(QDialog):
             if sys.platform == "win32":
                 _apply_update_windows(path)
                 QMessageBox.information(
-                    self, "PDF_Editor",
+                    self, "MrCoopersPDF",
                     t("update.restart"),
                 )
                 app = QApplication.instance()

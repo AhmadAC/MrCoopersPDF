@@ -1,5 +1,5 @@
 # app/viewer/annotation_types.py
-"""PDF_Editor – Presentation annotation data types, geometry metrics, and cursor helpers."""
+"""MrCoopersPDF – Presentation annotation data types, geometry metrics, and cursor helpers."""
 
 from __future__ import annotations
 

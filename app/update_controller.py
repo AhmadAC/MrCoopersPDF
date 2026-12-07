@@ -1,4 +1,4 @@
-# """PDF_Editor – UpdateController: the MainWindow auto-update subsystem.
+# """MrCoopersPDF – UpdateController: the MainWindow auto-update subsystem.
 
 # Extracted verbatim from ``app/window.py`` (R4 refactor). Owns the
 # background update-check worker (a ``QObject`` moved onto a ``QThread``),
@@ -164,7 +164,7 @@
 #         msg += "\n\n" + t("update.installer_info")
 #         msg += "\n\n" + t("update.install") + "?"
 #         reply = QMessageBox.question(
-#             self._window, "PDF_Editor", msg,
+#             self._window, "MrCoopersPDF", msg,
 #             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
 #         )
 #         if reply == QMessageBox.StandardButton.Yes:
@@ -176,7 +176,7 @@
 #             dlg = UpdateDialog(self._update_release, parent=self._window)
 #             dlg.exec()
 # app/update_controller.py
-"""PDF_Editor – UpdateController: the MainWindow auto-update subsystem.
+"""MrCoopersPDF – UpdateController: the MainWindow auto-update subsystem.
 
 Owns the background update-check worker, the notify/decision step and
 the update dialog. Automatic checks and modal pop-ups are disabled so
@@ -260,10 +260,10 @@ class UpdateController(QObject):
 # The release notes and changelog detailing what changed in v1.15.1.
 # Two buttons: "Install" and "Cancel".
 # 2. If you click "Install" inside that window:
-# Downloads the setup file: It connects to the official GitHub repository (nelsonduarte/PDF_Editor) and downloads the Windows installer (PDF_EditorSetup.exe) into your Windows temporary directory (%TEMP%).
+# Downloads the setup file: It connects to the official GitHub repository (nelsonduarte/MrCoopersPDF) and downloads the Windows installer (MrCoopersPDFSetup.exe) into your Windows temporary directory (%TEMP%).
 # Verifies SHA-256 integrity: Before running anything, it calculates the SHA-256 checksum of the downloaded file and verifies it against the hash published on GitHub to ensure the file isn't corrupted or tampered with.
 # 3. Runs the Installer & Closes the App
-# Launches the installer: It invokes PDF_EditorSetup.exe with administrator privileges (triggering the standard Windows UAC "Do you want to allow this app to make changes?" prompt).
-# Closes the running PDF_Editor: It closes the active PDF_Editor instance so the Windows installer can replace the executable and libraries without file-lock conflicts.
+# Launches the installer: It invokes MrCoopersPDFSetup.exe with administrator privileges (triggering the standard Windows UAC "Do you want to allow this app to make changes?" prompt).
+# Closes the running MrCoopersPDF: It closes the active MrCoopersPDF instance so the Windows installer can replace the executable and libraries without file-lock conflicts.
 # Preserves your data: The installer updates the software files, leaving your settings (config.json), recent files, signatures, and printer preferences intact.
 # (If you click "No", it simply dismisses the dialog for that session and leaves the small update icon visible in the toolbar.)

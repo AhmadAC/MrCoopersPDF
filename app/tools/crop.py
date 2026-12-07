@@ -1,5 +1,5 @@
 # app/tools/crop.py
-"""PDF_Editor – TabCortar facade: crop PDF pages tool with SVG icons."""
+"""MrCoopersPDF – TabCortar facade: crop PDF pages tool with SVG icons."""
 
 from __future__ import annotations
 

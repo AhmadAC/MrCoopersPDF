@@ -1,5 +1,5 @@
 # app/window_nav_page.py
-"""PDF_Editor – Window page navigation, top bar page controls, and language selector mixin."""
+"""MrCoopersPDF – Window page navigation, top bar page controls, and language selector mixin."""
 
 from __future__ import annotations
 

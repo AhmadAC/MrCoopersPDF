@@ -1,5 +1,5 @@
 # app/viewer/annotation_painter.py
-"""PDF_Editor – Annotation overlay painter rendering strokes, text boxes, and laser pointer."""
+"""MrCoopersPDF – Annotation overlay painter rendering strokes, text boxes, and laser pointer."""
 
 from __future__ import annotations
 

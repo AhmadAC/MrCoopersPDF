@@ -1,7 +1,7 @@
-"""PDF_Editor single-instance enforcement via QLocalServer.
+"""MrCoopersPDF single-instance enforcement via QLocalServer.
 
 When a second invocation happens (e.g., user clicks a PDF in Explorer
-while PDF_Editor is already running), the new process connects to the
+while MrCoopersPDF is already running), the new process connects to the
 running instance, sends the PDF paths via a length-prefixed UTF-8
 message, and exits immediately. The running instance loads each path
 as a new tab and brings its window to the front.
@@ -63,11 +63,11 @@ def _socket_name() -> str:
         # least reachable from sibling processes of the same user.
         user = "default"
     digest = hashlib.sha256(user.encode("utf-8")).hexdigest()[:12]
-    return f"PDF_Editor-single-instance-{digest}"
+    return f"MrCoopersPDF-single-instance-{digest}"
 
 
 def send_to_existing(paths: list[str]) -> bool:
-    """Try to forward ``paths`` to a running PDF_Editor instance.
+    """Try to forward ``paths`` to a running MrCoopersPDF instance.
 
     Returns ``True`` if the connection succeeded and the message was
     written (the caller — a second invocation — should now exit).

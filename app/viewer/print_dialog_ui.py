@@ -1,5 +1,5 @@
 # app/viewer/print_dialog_ui.py
-"""PDF_Editor – UI generation and stylesheets for the Print Dialog."""
+"""MrCoopersPDF – UI generation and stylesheets for the Print Dialog."""
 import os
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (

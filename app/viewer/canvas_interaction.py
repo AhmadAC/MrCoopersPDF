@@ -1,4 +1,4 @@
-"""PDF_Editor – Interaction facade for _SelectCanvas (Mouse, Keyboard, Context Menus, Signatures, Shortcuts)."""
+"""MrCoopersPDF – Interaction facade for _SelectCanvas (Mouse, Keyboard, Context Menus, Signatures, Shortcuts)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any

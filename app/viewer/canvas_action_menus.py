@@ -1,5 +1,5 @@
 # app/viewer/canvas_action_menus.py
-"""PDF_Editor – Context menus, note interaction, comment deletion, and rich highlight/color/opacity tools with SVG icons."""
+"""MrCoopersPDF – Context menus, note interaction, comment deletion, and rich highlight/color/opacity tools with SVG icons."""
 from __future__ import annotations
 
 import contextlib
@@ -179,7 +179,7 @@ class CanvasActionMenuBuilder:
             if c._path and os.path.isfile(c._path):
                 try:
                     src_dir = os.path.dirname(c._path) or "."
-                    fd, backup_path = tempfile.mkstemp(prefix=".PDF_Editor_backup_", suffix=".pdf.bak", dir=src_dir)
+                    fd, backup_path = tempfile.mkstemp(prefix=".MrCoopersPDF_backup_", suffix=".pdf.bak", dir=src_dir)
                     os.close(fd)
                     shutil.copy2(c._path, backup_path)
                 except Exception:

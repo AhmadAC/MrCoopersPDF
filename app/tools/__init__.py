@@ -1,4 +1,4 @@
-"""PDF_Editor – tools sub-package."""
+"""MrCoopersPDF – tools sub-package."""
 from app.tools.split import TabDividir
 from app.tools.merge import TabJuntar
 from app.tools.rotate import TabRotar

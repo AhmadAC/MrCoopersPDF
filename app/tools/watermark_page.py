@@ -77,9 +77,9 @@ _log = logging.getLogger(__name__)
 def _watermark_config_file() -> str:
     """Resolve destination path for watermark_settings.json."""
     if sys.platform in ("win32", "darwin"):
-        return os.path.normpath(os.path.join(os.path.expanduser("~"), ".PDF_Editor_watermark_settings.json"))
+        return os.path.normpath(os.path.join(os.path.expanduser("~"), ".MrCoopersPDF_watermark_settings.json"))
     xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    d = os.path.join(xdg, "PDF_Editor")
+    d = os.path.join(xdg, "MrCoopersPDF")
     os.makedirs(d, exist_ok=True)
     return os.path.normpath(os.path.join(d, "watermark_settings.json"))
 
@@ -730,7 +730,7 @@ class TabMarcaDagua(BasePage):
             base_orig = os.path.normpath(base_orig)
         stem, _ = os.path.splitext(os.path.basename(base_orig))
         wm_filename = f"{stem}_watermarked.pdf"
-        run_tmp_dir = tempfile.mkdtemp(prefix="PDF_Editor_wm_")
+        run_tmp_dir = tempfile.mkdtemp(prefix="MrCoopersPDF_wm_")
         self._wm_tmp_dirs.append(run_tmp_dir)
         out_path = os.path.normpath(os.path.join(run_tmp_dir, wm_filename))
         save_dir = os.path.dirname(base_orig) if base_orig else DESKTOP

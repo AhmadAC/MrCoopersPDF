@@ -1,7 +1,7 @@
 
 # app/tools/PrinterAccounting.py
 """
-PDF_Editor – High-speed PDF Print Suite & Fuji Xerox ApeosPort Accounting Manager.
+MrCoopersPDF – High-speed PDF Print Suite & Fuji Xerox ApeosPort Accounting Manager.
 Facade redirecting to app.tools.printer_acct modules to maintain package limits.
 """
 import sys

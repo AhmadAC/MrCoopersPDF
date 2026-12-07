@@ -1,7 +1,7 @@
 # app\viewer\canvas_worker.py
 from __future__ import annotations
 
-"""PDF_Editor – Background worker and data structures for canvas page rendering and character-level text extraction."""
+"""MrCoopersPDF – Background worker and data structures for canvas page rendering and character-level text extraction."""
 
 import os
 from typing import Any

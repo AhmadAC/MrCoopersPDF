@@ -1,5 +1,5 @@
 # app/viewer/panel_search_print.py
-"""PDF_Editor – High-speed custom print dialog, accounting integration, and in-document search."""
+"""MrCoopersPDF – High-speed custom print dialog, accounting integration, and in-document search."""
 from __future__ import annotations
 
 import os
@@ -149,7 +149,7 @@ class PanelSearchPrintMixin(_Base):
         pass
 
     def _print_pdf(self, page_indices: list[int] | None = None):
-        """Invoke the high-speed custom PDF_Editor Print Dialog."""
+        """Invoke the high-speed custom MrCoopersPDF Print Dialog."""
         doc = self._fitz_doc
         if doc is None or getattr(doc, "is_closed", False):
             return

@@ -1,5 +1,5 @@
 # app/tools/_import_base.py
-"""PDF_Editor – Base constants and utilities for the import engine."""
+"""MrCoopersPDF – Base constants and utilities for the import engine."""
 
 import os
 import re
@@ -32,7 +32,7 @@ def _clean(text: str) -> str:
 
 def _get_shared_tmp_dir() -> str | None:
     if os.environ.get("FLATPAK_ID"):
-        cache_dir = os.path.expanduser("~/.cache/PDF_Editor_tmp")
+        cache_dir = os.path.expanduser("~/.cache/MrCoopersPDF_tmp")
         os.makedirs(cache_dir, exist_ok=True)
         return cache_dir
     return None

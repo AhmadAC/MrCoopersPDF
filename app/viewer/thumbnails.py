@@ -1,5 +1,5 @@
 # app/viewer/thumbnails.py
-"""PDF_Editor – PDF page thumbnails facade exposing the panel, model, delegate, view, and worker."""
+"""MrCoopersPDF – PDF page thumbnails facade exposing the panel, model, delegate, view, and worker."""
 
 from __future__ import annotations
 

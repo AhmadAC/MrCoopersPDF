@@ -1,6 +1,6 @@
 
 # app/utils.py
-"""PDF_Editor – Utility facade re-exporting SVG icons, font resolution, compression, and UI helpers."""
+"""MrCoopersPDF – Utility facade re-exporting SVG icons, font resolution, compression, and UI helpers."""
 
 from __future__ import annotations
 

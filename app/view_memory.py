@@ -1,5 +1,5 @@
 # app/view_memory.py
-"""PDF_Editor - Remembers each document's scroll position and zoom across tab switches and viewer/editor changes."""
+"""MrCoopersPDF - Remembers each document's scroll position and zoom across tab switches and viewer/editor changes."""
 
 from __future__ import annotations
 

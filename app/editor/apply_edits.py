@@ -1,5 +1,5 @@
 # app/editor/apply_edits.py
-"""PDF_Editor – Two-phase edit-application dispatcher supporting multi-line & multi-color text runs, grouped objects, z-order, opacity, rotation, flip, and batched surgical image/drawing removal."""
+"""MrCoopersPDF – Two-phase edit-application dispatcher supporting multi-line & multi-color text runs, grouped objects, z-order, opacity, rotation, flip, and batched surgical image/drawing removal."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 # app/editor/canvas_events1.py
-"""PDF_Editor – CanvasEventHandler facade: composes mouse, keyboard, context menu, and event helpers."""
+"""MrCoopersPDF – CanvasEventHandler facade: composes mouse, keyboard, context menu, and event helpers."""
 
 from __future__ import annotations
 

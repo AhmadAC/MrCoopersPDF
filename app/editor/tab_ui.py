@@ -1,6 +1,6 @@
 
 # app/editor/tab_ui.py
-"""PDF_Editor – tab_ui: UI builder and styling manager for TabEditar with Fill & Sign check/cross tools, highlight opacity persistence, and text effects using SVG icons."""
+"""MrCoopersPDF – tab_ui: UI builder and styling manager for TabEditar with Fill & Sign check/cross tools, highlight opacity persistence, and text effects using SVG icons."""
 
 import json
 import os

@@ -1,5 +1,5 @@
 # app/window_pipeline.py
-"""PDF_Editor – Pipeline processing, Save As, Save As Copy, read-only fallback, and security wiping mixin."""
+"""MrCoopersPDF – Pipeline processing, Save As, Save As Copy, read-only fallback, and security wiping mixin."""
 from __future__ import annotations
 
 import contextlib
@@ -277,7 +277,7 @@ class WindowPipelineMixin(_Base):
         self._tab_bar.setTabText(idx, base_name)
         self._tab_bar.setTabToolTip(idx, path)
         if hasattr(self, "setWindowTitle"):
-            self.setWindowTitle(f"PDF_Editor - {base_name}")
+            self.setWindowTitle(f"MrCoopersPDF - {base_name}")
         add_recent_file(path)
         self._sb.showMessage(f"Saved: {base_name}")
 

@@ -28,10 +28,10 @@ def _editor_text_config_file() -> str:
     """Resolve destination path for editor_text_settings.json."""
     if sys.platform in ("win32", "darwin"):
         return os.path.normpath(
-            os.path.join(os.path.expanduser("~"), ".PDF_Editor_editor_text_settings.json")
+            os.path.join(os.path.expanduser("~"), ".MrCoopersPDF_editor_text_settings.json")
         )
     xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    d = os.path.join(xdg, "PDF_Editor")
+    d = os.path.join(xdg, "MrCoopersPDF")
     os.makedirs(d, exist_ok=True)
     return os.path.normpath(os.path.join(d, "editor_text_settings.json"))
 

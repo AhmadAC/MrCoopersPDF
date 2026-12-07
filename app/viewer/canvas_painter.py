@@ -1,5 +1,5 @@
 # app/viewer/canvas_painter.py
-"""PDF_Editor – CanvasPainter for _SelectCanvas: renders pages, highlights, notes, crop/number previews, and signatures."""
+"""MrCoopersPDF – CanvasPainter for _SelectCanvas: renders pages, highlights, notes, crop/number previews, and signatures."""
 
 from __future__ import annotations
 

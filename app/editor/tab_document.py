@@ -1,5 +1,5 @@
 # app/editor/tab_document.py
-"""PDF_Editor – Document loading, caching, password authentication, and asset file dialogs for TabEditar."""
+"""MrCoopersPDF – Document loading, caching, password authentication, and asset file dialogs for TabEditar."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 # app/tools/merge.py
-"""PDF_Editor – TabJuntar: merge PDFs with page count listing, nested page-level insertion points, and live merge preview."""
+"""MrCoopersPDF – TabJuntar: merge PDFs with page count listing, nested page-level insertion points, and live merge preview."""
 
 import contextlib
 import os

@@ -1,4 +1,4 @@
-"""PDF_Editor – Sidebar navigation groups and tool definitions."""
+"""MrCoopersPDF – Sidebar navigation groups and tool definitions."""
 import importlib
 from app.i18n import t
 

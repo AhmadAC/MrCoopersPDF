@@ -1,4 +1,4 @@
-"""PDF_Editor — generic background-task helper.
+"""MrCoopersPDF — generic background-task helper.
 
 Tools whose action runs for more than a fraction of a second
 (compress, ocr, convert, import) used to call QApplication.processEvents()

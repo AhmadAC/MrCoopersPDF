@@ -1,5 +1,5 @@
 # app/window.py
-"""PDF_Editor – MainWindow: application main window facade with Split Screen, Alt+P Command Palette, History, and Selection Pane integration."""
+"""MrCoopersPDF – MainWindow: application main window facade with Split Screen, Alt+P Command Palette, History, and Selection Pane integration."""
 
 from __future__ import annotations
 
@@ -148,7 +148,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         if os.path.exists(_ico_path):
             self.setWindowIcon(QIcon(_ico_path))
         else:
-            _svg = resource_path("PDF_Editor.svg")
+            _svg = resource_path("MrCoopersPDF.svg")
             if os.path.exists(_svg):
                 self.setWindowIcon(QIcon(_svg))
         self.resize(1220, 700)
@@ -251,7 +251,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         bh.setContentsMargins(12, 10, 10, 10)
         bh.setSpacing(8)
         ico_lbl = QLabel()
-        _svg_path = resource_path("PDF_Editor.svg")
+        _svg_path = resource_path("MrCoopersPDF.svg")
         _png_path = resource_path("icon_512.png")
         _h = 36
         dpr = self.devicePixelRatioF() if hasattr(self, 'devicePixelRatioF') else 1.0

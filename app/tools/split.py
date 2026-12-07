@@ -1,4 +1,4 @@
-"""PDF_Editor – TabDividir: split PDF tool."""
+"""MrCoopersPDF – TabDividir: split PDF tool."""
 
 import os
 import re

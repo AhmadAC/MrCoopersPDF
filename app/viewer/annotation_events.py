@@ -1,6 +1,6 @@
 
 # app/viewer/annotation_events.py
-"""PDF_Editor – Mouse, keyboard, and context-menu interaction mixin for presentation AnnotationOverlay."""
+"""MrCoopersPDF – Mouse, keyboard, and context-menu interaction mixin for presentation AnnotationOverlay."""
 
 from __future__ import annotations
 

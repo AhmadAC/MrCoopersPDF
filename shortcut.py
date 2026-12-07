@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 create_shortcut.py
-Creates application shortcuts and registers file associations for PDF_Editor
+Creates application shortcuts and registers file associations for MrCoopersPDF
 on Windows 10/11 and Fedora Kinoite (KDE Plasma) without compiling to an executable.
 """
 
@@ -44,10 +44,10 @@ def get_pythonw_executable() -> str:
 
 
 def find_entry_script(project_root: Path) -> Path:
-    """Detects the main PDF_Editor entry point script in the project directory."""
+    """Detects the main MrCoopersPDF entry point script in the project directory."""
     candidates = [
         "main.py",
-        "PDF_Editor.py",
+        "MrCoopersPDF.py",
         "run.py",
         "app.py",
     ]
@@ -61,7 +61,7 @@ def find_entry_script(project_root: Path) -> Path:
             continue
         try:
             content = p.read_text(encoding="utf-8", errors="ignore")
-            if "PDF_Editor – entry point" in content or "MainWindow()" in content:
+            if "MrCoopersPDF – entry point" in content or "MainWindow()" in content:
                 return p
         except Exception:
             continue
@@ -73,7 +73,7 @@ def register_windows_association(
     app_name: str, python_exe: str, target_script: Path, icon_path: Path | None
 ):
     """
-    Registers PDF_Editor under HKCU so Windows recognizes it as a valid handler
+    Registers MrCoopersPDF under HKCU so Windows recognizes it as a valid handler
     for .pdf files without needing compilation or administrator rights.
     """
     if sys.platform != "win32":
@@ -238,7 +238,7 @@ def create_windows_shortcut(
         $Shortcut.TargetPath = {ps_quote(python_exe)}
         $Shortcut.Arguments = {ps_quote(f'"{target_script}"')}
         $Shortcut.WorkingDirectory = {ps_quote(working_dir)}
-        $Shortcut.Description = "PDF_Editor — fast desktop PDF editor"
+        $Shortcut.Description = "MrCoopersPDF — fast desktop PDF editor"
         """
         if icon_path and icon_path.exists():
             ps_command += f"\n$Shortcut.IconLocation = {ps_quote(icon_path.resolve())}"
@@ -281,13 +281,13 @@ Categories=Office;Viewer;Graphics;
 
     home_dir = Path.home()
     destinations = [
-        working_dir / "PDF_Editor.desktop",
-        home_dir / ".local" / "share" / "applications" / "PDF_Editor.desktop",
+        working_dir / "MrCoopersPDF.desktop",
+        home_dir / ".local" / "share" / "applications" / "MrCoopersPDF.desktop",
     ]
 
     desktop_folder = home_dir / "Desktop"
     if desktop_folder.is_dir():
-        destinations.append(desktop_folder / "PDF_Editor.desktop")
+        destinations.append(desktop_folder / "MrCoopersPDF.desktop")
 
     for dest in destinations:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -329,7 +329,7 @@ Categories=Office;Viewer;Graphics;
 
 def main():
     project_root = Path(__file__).resolve().parent
-    app_name = "PDF_Editor"
+    app_name = "MrCoopersPDF"
 
     target_script = find_entry_script(project_root)
     if not target_script.exists():

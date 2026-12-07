@@ -1,5 +1,5 @@
 # app/viewer/panel_nav.py
-"""PDF_Editor – Navigation, TOC generation, recent files, and theme rendering with SVG icons."""
+"""MrCoopersPDF – Navigation, TOC generation, recent files, and theme rendering with SVG icons."""
 from __future__ import annotations
 
 import logging

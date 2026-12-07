@@ -1,5 +1,5 @@
 # app/editor/tab_operations.py
-"""PDF_Editor – tab_operations: form operations and PDF saving logic with read-only Save As fallback for TabEditar."""
+"""MrCoopersPDF – tab_operations: form operations and PDF saving logic with read-only Save As fallback for TabEditar."""
 
 import contextlib
 import io

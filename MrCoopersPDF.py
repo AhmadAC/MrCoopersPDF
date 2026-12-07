@@ -1,4 +1,4 @@
-# PDF_Editor.py
+# MrCoopersPDF.py
 import argparse
 import ctypes
 import importlib.util
@@ -169,10 +169,10 @@ from app.utils import _make_palette, setup_logging
 
 
 def _ensure_icons():
-    """Ensure icon_512.png and icon.ico are generated and in sync with PDF_Editor.svg."""
+    """Ensure icon_512.png and icon.ico are generated and in sync with MrCoopersPDF.svg."""
     ico_path = PROJECT_ROOT / "icon.ico"
     png_path = PROJECT_ROOT / "icon_512.png"
-    svg_path = PROJECT_ROOT / "PDF_Editor.svg"
+    svg_path = PROJECT_ROOT / "MrCoopersPDF.svg"
 
     if not svg_path.is_file():
         return
@@ -230,10 +230,10 @@ def _load_dark_pref() -> bool:
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse the PDF_Editor command-line."""
+    """Parse the MrCoopersPDF command-line."""
     parser = argparse.ArgumentParser(
-        prog="PDF_Editor",
-        description="PDF_Editor — fast desktop PDF editor.",
+        prog="MrCoopersPDF",
+        description="MrCoopersPDF — fast desktop PDF editor.",
         add_help=True,
     )
     parser.add_argument(
@@ -243,7 +243,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "-v", "--version", action="version",
-        version=f"PDF_Editor {APP_VERSION}",
+        version=f"MrCoopersPDF {APP_VERSION}",
     )
     return parser.parse_args(argv)
 
@@ -251,7 +251,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main():
     if sys.platform == "win32":
         try:
-            myappid = "PDF_Editor.desktop.editor.release"
+            myappid = "MrCoopersPDF.desktop.editor.release"
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(myappid)
         except Exception:
             pass
@@ -278,7 +278,7 @@ def main():
 
     ico_path = PROJECT_ROOT / "icon.ico"
     png_path = PROJECT_ROOT / "icon_512.png"
-    svg_path = PROJECT_ROOT / "PDF_Editor.svg"
+    svg_path = PROJECT_ROOT / "MrCoopersPDF.svg"
     icon_file = ico_path if ico_path.is_file() else (png_path if png_path.is_file() else (svg_path if svg_path.is_file() else None))
     if icon_file:
         app_icon = QIcon(str(icon_file))

@@ -1,5 +1,5 @@
 # app/editor/tab_actions.py
-"""PDF_Editor – Facade unifying typography formatters, modes, stamps, selections, and overlay actions for TabEditar."""
+"""MrCoopersPDF – Facade unifying typography formatters, modes, stamps, selections, and overlay actions for TabEditar."""
 
 from __future__ import annotations
 

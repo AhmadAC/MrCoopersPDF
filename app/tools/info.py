@@ -1,6 +1,6 @@
 # app/tools/info.py
 
-"""PDF_Editor – TabInfo: PDF information/metadata tool."""
+"""MrCoopersPDF – TabInfo: PDF information/metadata tool."""
 
 import os
 

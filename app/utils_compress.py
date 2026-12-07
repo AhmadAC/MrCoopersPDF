@@ -1,5 +1,5 @@
 # app/utils_compress.py
-"""PDF_Editor – Ghostscript and PyMuPDF compression engine and process execution."""
+"""MrCoopersPDF – Ghostscript and PyMuPDF compression engine and process execution."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 # app\tools\ocr.py
-"""PDF_Editor – TabOCR: OCR text recognition tool supporting RapidOCR (ONNX) and EasyOCR."""
+"""MrCoopersPDF – TabOCR: OCR text recognition tool supporting RapidOCR (ONNX) and EasyOCR."""
 
 from __future__ import annotations
 

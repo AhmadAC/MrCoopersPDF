@@ -1,5 +1,5 @@
 # app/tools/_import_office.py
-"""PDF_Editor – Native office integration, format handlers, and layout improvements."""
+"""MrCoopersPDF – Native office integration, format handlers, and layout improvements."""
 
 import contextlib
 import logging

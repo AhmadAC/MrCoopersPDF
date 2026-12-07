@@ -1,4 +1,4 @@
-"""PDF_Editor – TabNUp: combine multiple pages of a PDF onto a single sheet."""
+"""MrCoopersPDF – TabNUp: combine multiple pages of a PDF onto a single sheet."""
 
 import contextlib
 import os

@@ -1,5 +1,5 @@
 # app/tools/_import_parsers.py
-"""PDF_Editor – Native fallback parsers for rendering documents without dependencies."""
+"""MrCoopersPDF – Native fallback parsers for rendering documents without dependencies."""
 
 import contextlib
 import logging

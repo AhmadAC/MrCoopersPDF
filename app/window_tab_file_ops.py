@@ -1,6 +1,6 @@
 
 # app/window_tab_file_ops.py
-"""PDF_Editor – Tab disk file operations: Rename on Disk and Delete from Disk with lock release."""
+"""MrCoopersPDF – Tab disk file operations: Rename on Disk and Delete from Disk with lock release."""
 
 from __future__ import annotations
 

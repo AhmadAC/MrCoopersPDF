@@ -1,5 +1,5 @@
 # app/mode_shortcuts.py
-"""PDF_Editor - Alt+T (Add Text), Alt+H (Area Highlight) and Alt+D (Draw) toggle shortcuts for the main window."""
+"""MrCoopersPDF - Alt+T (Add Text), Alt+H (Area Highlight) and Alt+D (Draw) toggle shortcuts for the main window."""
 
 from __future__ import annotations
 

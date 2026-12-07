@@ -1,4 +1,4 @@
-"""PDF_Editor – TabEncriptar: encrypt/decrypt PDF tool."""
+"""MrCoopersPDF – TabEncriptar: encrypt/decrypt PDF tool."""
 
 import contextlib
 import os

@@ -1,5 +1,5 @@
 # app/utils_svg.py
-"""PDF_Editor – Inline SVG vector assets and icon rendering utilities."""
+"""MrCoopersPDF – Inline SVG vector assets and icon rendering utilities."""
 
 from __future__ import annotations
 

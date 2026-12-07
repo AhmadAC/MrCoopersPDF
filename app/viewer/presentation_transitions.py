@@ -1,5 +1,5 @@
 # app/viewer/presentation_transitions.py
-"""PDF_Editor – Presentation transitions, tick animations, and page drawing paintEvent mixin."""
+"""MrCoopersPDF – Presentation transitions, tick animations, and page drawing paintEvent mixin."""
 
 from __future__ import annotations
 

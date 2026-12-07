@@ -1,5 +1,5 @@
 # app/tools/_import_gui.py
-"""PDF_Editor – GUI bindings for the multi-format PDF import tab with SVG icons."""
+"""MrCoopersPDF – GUI bindings for the multi-format PDF import tab with SVG icons."""
 
 import contextlib
 import logging

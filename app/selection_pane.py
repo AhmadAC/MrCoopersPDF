@@ -1,6 +1,6 @@
 
 # app/selection_pane.py
-"""PDF_Editor – Selection Pane: inspector window for object layer order, grouping/ungrouping, opacity, locking, visibility, and renaming."""
+"""MrCoopersPDF – Selection Pane: inspector window for object layer order, grouping/ungrouping, opacity, locking, visibility, and renaming."""
 
 from __future__ import annotations
 
@@ -196,7 +196,7 @@ class _SelectionRowWidget(QWidget):
         if etype == "image":
             path = ov.get("path", "")
             base = os.path.basename(path) if path else ""
-            if not ov.get("_existing") and base and not base.startswith("PDF_Editor_"):
+            if not ov.get("_existing") and base and not base.startswith("MrCoopersPDF_"):
                 return f"Image: {base}"
             if rw and rh:
                 return f"Image ({rw}×{rh})"

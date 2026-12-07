@@ -484,7 +484,7 @@ class _PdfPrintDialog(QDialog):
                                 sliced_doc.insert_pdf(doc, from_page=p, to_page=p)
 
                     doc.close()
-                    fd, tmp_out = tempfile.mkstemp(prefix="PDF_Editor_print_", suffix=".pdf")
+                    fd, tmp_out = tempfile.mkstemp(prefix="MrCoopersPDF_print_", suffix=".pdf")
                     os.close(fd)
                     sliced_doc.save(tmp_out, garbage=4, deflate=True)
                     sliced_doc.close()

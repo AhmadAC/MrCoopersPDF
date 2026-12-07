@@ -1,5 +1,5 @@
 # app/editor/tab_constants.py
-"""PDF_Editor – tab_constants: mode constants, colors, and limits for TabEditar."""
+"""MrCoopersPDF – tab_constants: mode constants, colors, and limits for TabEditar."""
 
 _MODE_REDACT = 0
 _MODE_TEXT = 1

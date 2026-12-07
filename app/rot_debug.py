@@ -22,7 +22,7 @@ def _ts() -> str:
 def short_stack(limit: int = 10) -> str:
     """Last `limit` frames that belong to this project (not Qt/fitz internals)."""
     frames = [f for f in traceback.extract_stack()[:-2] if "rot_debug" not in f.filename]
-    keep = [f for f in frames if os.sep + "app" + os.sep in f.filename or f.filename.endswith("PDF_Editor.py")]
+    keep = [f for f in frames if os.sep + "app" + os.sep in f.filename or f.filename.endswith("MrCoopersPDF.py")]
     keep = keep[-limit:] or frames[-limit:]
     return " <- ".join(f"{os.path.basename(f.filename)}:{f.lineno}:{f.name}" for f in reversed(keep))
 

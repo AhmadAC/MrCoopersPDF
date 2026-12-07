@@ -1,6 +1,6 @@
 {
                 "en": {
-                                "app.name": "PDF_Editor",
+                                "app.name": "MrCoopersPDF",
                                 "app.subtitle": "PDF Editor",
                                 "app.credits": "pypdf  +  PySide6",
                                 "app.ready": "Ready",
@@ -45,7 +45,7 @@
                                 "nav.next_page": "Next page",
                                 "nav.page_total": "/ —",
                                 "theme.toggle": "Toggle light/dark theme",
-                                "help.tip": "Help — How to use PDF_Editor",
+                                "help.tip": "Help — How to use MrCoopersPDF",
                                 "viewer.title": "PDF Viewer",
                                 "viewer.placeholder": "Drag a PDF here\nor use the button  to open",
                                 "viewer.open_btn": "  Open PDF",
@@ -613,7 +613,7 @@
                                 "viewer.delete_no_match": "No matching comment found in the PDF — nothing to delete."
                 },
                 "pt": {
-                                "app.name": "PDF_Editor",
+                                "app.name": "MrCoopersPDF",
                                 "app.subtitle": "Editor de PDF",
                                 "app.credits": "pypdf  +  PySide6",
                                 "app.ready": "Pronto",
@@ -658,7 +658,7 @@
                                 "nav.next_page": "Página seguinte",
                                 "nav.page_total": "/ —",
                                 "theme.toggle": "Alternar tema claro/escuro",
-                                "help.tip": "Ajuda — Como usar o PDF_Editor",
+                                "help.tip": "Ajuda — Como usar o MrCoopersPDF",
                                 "viewer.title": "Visualizador PDF",
                                 "viewer.placeholder": "Arrasta um PDF aqui\nou usa o botão  para abrir",
                                 "viewer.open_btn": "  Abrir PDF",
@@ -1226,7 +1226,7 @@
                                 "viewer.delete_no_match": "Nenhum comentário correspondente encontrado no PDF — nada para eliminar."
                 },
                 "es": {
-                                "app.name": "PDF_Editor",
+                                "app.name": "MrCoopersPDF",
                                 "app.subtitle": "Editor de PDF",
                                 "app.credits": "pypdf  +  PySide6",
                                 "app.ready": "Listo",
@@ -1271,7 +1271,7 @@
                                 "nav.next_page": "Página siguiente",
                                 "nav.page_total": "/ —",
                                 "theme.toggle": "Alternar tema claro/oscuro",
-                                "help.tip": "Ayuda — Cómo usar PDF_Editor",
+                                "help.tip": "Ayuda — Cómo usar MrCoopersPDF",
                                 "viewer.title": "Visor PDF",
                                 "viewer.placeholder": "Arrastra un PDF aquí\no usa el botón  para abrir",
                                 "viewer.open_btn": "  Abrir PDF",
@@ -1839,7 +1839,7 @@
                                 "viewer.delete_no_match": "No se encontró ningún comentario coincidente en el PDF — nada que eliminar."
                 },
                 "fr": {
-                                "app.name": "PDF_Editor",
+                                "app.name": "MrCoopersPDF",
                                 "app.subtitle": "Éditeur PDF",
                                 "app.credits": "pypdf  +  PySide6",
                                 "app.ready": "Prêt",
@@ -1884,7 +1884,7 @@
                                 "nav.next_page": "Page suivante",
                                 "nav.page_total": "/ —",
                                 "theme.toggle": "Basculer thème clair/sombre",
-                                "help.tip": "Aide — Comment utiliser PDF_Editor",
+                                "help.tip": "Aide — Comment utiliser MrCoopersPDF",
                                 "viewer.title": "Visionneuse PDF",
                                 "viewer.placeholder": "Glissez un PDF ici\nou utilisez le bouton  pour ouvrir",
                                 "viewer.open_btn": "  Ouvrir PDF",
@@ -2452,7 +2452,7 @@
                                 "viewer.delete_no_match": "Aucun commentaire correspondant trouvé dans le PDF — rien à supprimer."
                 },
                 "de": {
-                                "app.name": "PDF_Editor",
+                                "app.name": "MrCoopersPDF",
                                 "app.subtitle": "PDF-Editor",
                                 "app.credits": "pypdf  +  PySide6",
                                 "app.ready": "Bereit",
@@ -2497,7 +2497,7 @@
                                 "nav.next_page": "Nächste Seite",
                                 "nav.page_total": "/ —",
                                 "theme.toggle": "Helles/dunkles Thema umschalten",
-                                "help.tip": "Hilfe — So verwenden Sie PDF_Editor",
+                                "help.tip": "Hilfe — So verwenden Sie MrCoopersPDF",
                                 "viewer.title": "PDF-Betrachter",
                                 "viewer.placeholder": "PDF hierher ziehen\noder die Schaltfläche  zum Öffnen verwenden",
                                 "viewer.open_btn": "  PDF öffnen",
@@ -3065,7 +3065,7 @@
                                 "viewer.delete_no_match": "Kein passender Kommentar im PDF gefunden — nichts zu löschen."
                 },
                 "zh": {
-                                "app.name": "PDF_Editor",
+                                "app.name": "MrCoopersPDF",
                                 "app.subtitle": "PDF 编辑器",
                                 "app.credits": "pypdf  +  PySide6",
                                 "app.ready": "就绪",
@@ -3110,7 +3110,7 @@
                                 "nav.next_page": "下一页",
                                 "nav.page_total": "/ —",
                                 "theme.toggle": "切换亮色/暗色主题",
-                                "help.tip": "帮助 — 如何使用 PDF_Editor",
+                                "help.tip": "帮助 — 如何使用 MrCoopersPDF",
                                 "viewer.title": "PDF 查看器",
                                 "viewer.placeholder": "将 PDF 拖放到此处\n或使用按钮  打开",
                                 "viewer.open_btn": "  打开 PDF",
@@ -3678,7 +3678,7 @@
                                 "viewer.delete_no_match": "在 PDF 中未找到匹配的批注 — 无内容可删除。"
                 },
                 "it": {
-                                "app.name": "PDF_Editor",
+                                "app.name": "MrCoopersPDF",
                                 "app.subtitle": "Editor PDF",
                                 "app.credits": "pypdf  +  PySide6",
                                 "app.ready": "Pronto",
@@ -3723,7 +3723,7 @@
                                 "nav.next_page": "Pagina successiva",
                                 "nav.page_total": "/ —",
                                 "theme.toggle": "Alterna tema chiaro/scuro",
-                                "help.tip": "Aiuto — Come usare PDF_Editor",
+                                "help.tip": "Aiuto — Come usare MrCoopersPDF",
                                 "viewer.title": "Visualizzatore PDF",
                                 "viewer.placeholder": "Trascina un PDF qui\no usa il pulsante  per aprire",
                                 "viewer.open_btn": "  Apri PDF",
@@ -4291,7 +4291,7 @@
                                 "viewer.delete_no_match": "Nessun commento corrispondente trovato nel PDF — niente da eliminare."
                 },
                 "nl": {
-                                "app.name": "PDF_Editor",
+                                "app.name": "MrCoopersPDF",
                                 "app.subtitle": "PDF-editor",
                                 "app.credits": "pypdf  +  PySide6",
                                 "app.ready": "Klaar",
@@ -4336,7 +4336,7 @@
                                 "nav.next_page": "Volgende pagina",
                                 "nav.page_total": "/ —",
                                 "theme.toggle": "Licht/donker thema wisselen",
-                                "help.tip": "Help — Hoe PDF_Editor te gebruiken",
+                                "help.tip": "Help — Hoe MrCoopersPDF te gebruiken",
                                 "viewer.title": "PDF Viewer",
                                 "viewer.placeholder": "Sleep een PDF hierheen\nof gebruik de knop  om te openen",
                                 "viewer.open_btn": "  PDF openen",

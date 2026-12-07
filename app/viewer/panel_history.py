@@ -1,5 +1,5 @@
 # app/viewer/panel_history.py
-"""PDF_Editor – Panel history, undo/redo state management, reset, and temp pipeline persistence."""
+"""MrCoopersPDF – Panel history, undo/redo state management, reset, and temp pipeline persistence."""
 from __future__ import annotations
 
 import contextlib
@@ -408,7 +408,7 @@ class PanelHistoryMixin:
                 self._fitz_doc = None
             self._thumbnails._stop_all_workers()
 
-            fd, temp_path = tempfile.mkstemp(prefix="PDF_Editor_modified_", suffix=".pdf")
+            fd, temp_path = tempfile.mkstemp(prefix="MrCoopersPDF_modified_", suffix=".pdf")
             os.close(fd)
             temp_path = os.path.normpath(temp_path)
             self._history_temp_files.add(temp_path)

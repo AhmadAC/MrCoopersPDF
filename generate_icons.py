@@ -1,4 +1,4 @@
-"""PDF_Editor – Utility to generate icon_512.png and multi-resolution icon.ico from PDF_Editor.svg."""
+"""MrCoopersPDF – Utility to generate icon_512.png and multi-resolution icon.ico from MrCoopersPDF.svg."""
 import os
 import struct
 import sys
@@ -54,11 +54,11 @@ def render_svg_to_file(svg_path: Path, out_path: Path, size: int) -> None:
 
 
 def generate_all_icons(root_dir: Path | None = None) -> tuple[Path, Path]:
-    """Generate icon_512.png and multi-resolution icon.ico from PDF_Editor.svg."""
+    """Generate icon_512.png and multi-resolution icon.ico from MrCoopersPDF.svg."""
     if root_dir is None:
         root_dir = Path(__file__).resolve().parent
 
-    svg_file = root_dir / "PDF_Editor.svg"
+    svg_file = root_dir / "MrCoopersPDF.svg"
     png_512_file = root_dir / "icon_512.png"
     ico_file = root_dir / "icon.ico"
 

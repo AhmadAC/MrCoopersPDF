@@ -198,7 +198,7 @@ class ManagerPrintMixin(_Base):
                                 sliced_doc.insert_pdf(doc, from_page=p_idx, to_page=p_idx)
 
                     doc.close()
-                    fd, tmp_out = tempfile.mkstemp(prefix="PDF_Editor_print_", suffix=".pdf")
+                    fd, tmp_out = tempfile.mkstemp(prefix="MrCoopersPDF_print_", suffix=".pdf")
                     os.close(fd)
                     sliced_doc.save(tmp_out, garbage=4, deflate=True)
                     sliced_doc.close()

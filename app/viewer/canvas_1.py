@@ -1,5 +1,5 @@
 # app/viewer/canvas_1.py
-"""PDF_Editor – _SelectCanvas: continuous-scroll visual PDF viewer canvas with zoom, highlights, signatures, and notes."""
+"""MrCoopersPDF – _SelectCanvas: continuous-scroll visual PDF viewer canvas with zoom, highlights, signatures, and notes."""
 
 from __future__ import annotations
 

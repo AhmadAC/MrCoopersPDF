@@ -1,5 +1,5 @@
 # app/tools/compress.py
-"""PDF_Editor – TabComprimir: compress PDF tool."""
+"""MrCoopersPDF – TabComprimir: compress PDF tool."""
 
 import contextlib
 import os

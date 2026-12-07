@@ -1,6 +1,6 @@
 # app/tools/rotate.py
 
-"""PDF_Editor – TabRotar: rotate PDF pages tool with SVG icons."""
+"""MrCoopersPDF – TabRotar: rotate PDF pages tool with SVG icons."""
 import contextlib
 import os
 from typing import Any

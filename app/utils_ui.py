@@ -1,5 +1,5 @@
 # app/utils_ui.py
-"""PDF_Editor – UI widget factories, palette construction, logging, and error handling."""
+"""MrCoopersPDF – UI widget factories, palette construction, logging, and error handling."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ _logging_initialised = False
 
 def _log_path() -> str:
     from app.i18n import _CONFIG_PATH
-    return os.path.join(os.path.dirname(_CONFIG_PATH), "PDF_Editor.log")
+    return os.path.join(os.path.dirname(_CONFIG_PATH), "MrCoopersPDF.log")
 
 
 def setup_logging() -> None:
@@ -72,7 +72,7 @@ def setup_logging() -> None:
     try:
         formatter = logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
         root = logging.getLogger()
-        level = logging.DEBUG if os.environ.get("PDF_Editor_DEBUG") or os.environ.get("DEBUG") else logging.INFO
+        level = logging.DEBUG if os.environ.get("MrCoopersPDF_DEBUG") or os.environ.get("DEBUG") else logging.INFO
         root.setLevel(level)
 
         console_handler = logging.StreamHandler(sys.stdout)

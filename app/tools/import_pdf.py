@@ -1,5 +1,5 @@
 # app/tools/import_pdf.py
-"""PDF_Editor – TabImport & document conversion engine: convert TXT, Images, Markdown, DOCX, PPTX, XLSX, HTML, EPUB to PDF."""
+"""MrCoopersPDF – TabImport & document conversion engine: convert TXT, Images, Markdown, DOCX, PPTX, XLSX, HTML, EPUB to PDF."""
 
 from app.tools._import_base import IMAGE_EXTS, DOC_EXTS, PPT_EXTS, EXCEL_EXTS, TEXT_EXTS, EBOOK_EXTS
 from app.tools._import_core import convert_file_to_pdf, convert_image_to_pdf, convert_text_to_pdf

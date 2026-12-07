@@ -1,5 +1,5 @@
 # app/viewer/presentation_burn.py
-"""PDF_Editor – Presentation annotation export and document burning mixin."""
+"""MrCoopersPDF – Presentation annotation export and document burning mixin."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""PDF_Editor – reusable widgets: drop-zone, color picker, focus-protected inputs."""
+"""MrCoopersPDF – reusable widgets: drop-zone, color picker, focus-protected inputs."""
 # app/widgets.py
 
 import os

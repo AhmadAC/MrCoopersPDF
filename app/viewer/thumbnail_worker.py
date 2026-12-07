@@ -13,7 +13,7 @@ from PySide6.QtGui import QImage
 
 _log = logging.getLogger(__name__)
 
-THUMB_LOG_NAME = "PDF_Editor_thumbnails.log"
+THUMB_LOG_NAME = "MrCoopersPDF_thumbnails.log"
 
 DEFAULT_THUMB_WIDTH = 130
 DEFAULT_THUMB_HEIGHT = 170
@@ -41,13 +41,13 @@ def _thumb_log_path() -> str:
     )
     if not base:
         base = os.path.join(os.path.expanduser("~"), ".local", "share")
-    d = os.path.join(base, "PDF_Editor")
+    d = os.path.join(base, "MrCoopersPDF")
     os.makedirs(d, exist_ok=True)
     return os.path.join(d, THUMB_LOG_NAME)
 
 
 def _install_debug_log() -> None:
-    if not os.environ.get("PDF_Editor_THUMB_DEBUG"):
+    if not os.environ.get("MrCoopersPDF_THUMB_DEBUG"):
         return
     for h in _log.handlers:
         if isinstance(h, _FlushFileHandler):

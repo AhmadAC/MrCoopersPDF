@@ -1,5 +1,5 @@
 # app/window_tabs.py
-"""PDF_Editor – Tab management, clean side-by-side split screen without header offsets, unsaved edit checks, and multi-viewer window mixin."""
+"""MrCoopersPDF – Tab management, clean side-by-side split screen without header offsets, unsaved edit checks, and multi-viewer window mixin."""
 
 from __future__ import annotations
 

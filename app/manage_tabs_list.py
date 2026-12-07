@@ -1,5 +1,5 @@
 # app/manage_tabs_list.py
-"""PDF_Editor – Custom item delegate and drag-drop list widget for ManageTabsDialog."""
+"""MrCoopersPDF – Custom item delegate and drag-drop list widget for ManageTabsDialog."""
 
 from __future__ import annotations
 

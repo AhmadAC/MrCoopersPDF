@@ -1,5 +1,5 @@
 # app/editor/tab_history.py
-"""PDF_Editor – tab_history: synchronized action-based history, undo/redo (including thumbnail page ops), grouping/ungrouping, reset, and pending edits management."""
+"""MrCoopersPDF – tab_history: synchronized action-based history, undo/redo (including thumbnail page ops), grouping/ungrouping, reset, and pending edits management."""
 
 import contextlib
 import os

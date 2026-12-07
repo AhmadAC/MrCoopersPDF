@@ -1,4 +1,4 @@
-"""PDF_Editor – viewer sub-package."""
+"""MrCoopersPDF – viewer sub-package."""
 from app.viewer.canvas_1 import _SelectCanvas
 from app.viewer.panel import PdfViewerPanel
 

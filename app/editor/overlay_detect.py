@@ -286,7 +286,7 @@ class OverlayDetectorMixin:
                 pix = fitz.Pixmap(pix_base, pix_mask)
             except Exception:
                 pix = pix_base
-        fd, tmp_path = tempfile.mkstemp(prefix="PDF_Editor_img_", suffix=".png")
+        fd, tmp_path = tempfile.mkstemp(prefix="MrCoopersPDF_img_", suffix=".png")
         os.close(fd)
         pix.save(tmp_path)
         return tmp_path
@@ -485,7 +485,7 @@ class OverlayDetectorMixin:
                     continue
                 try:
                     pix = annot.get_pixmap(dpi=200, alpha=True)
-                    fd, tmp_path = tempfile.mkstemp(prefix="PDF_Editor_annot_", suffix=".png")
+                    fd, tmp_path = tempfile.mkstemp(prefix="MrCoopersPDF_annot_", suffix=".png")
                     os.close(fd)
                     pix.save(tmp_path)
                     entry = {
@@ -642,7 +642,7 @@ class OverlayDetectorMixin:
             annot = annot_candidates[0][1]
             try:
                 pix = annot.get_pixmap(dpi=200, alpha=True)  # type: ignore[attr-defined]
-                fd, tmp_path = tempfile.mkstemp(prefix="PDF_Editor_annot_", suffix=".png")
+                fd, tmp_path = tempfile.mkstemp(prefix="MrCoopersPDF_annot_", suffix=".png")
                 os.close(fd)
                 pix.save(tmp_path)
                 ar = fitz.Rect(annot.rect)  # type: ignore[attr-defined]

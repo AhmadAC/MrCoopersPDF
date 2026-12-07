@@ -167,7 +167,7 @@ class ThumbnailListView(QListView):
         drag = QDrag(self)
         mime_data = QMimeData()
         mime_data.setData(
-            "application/x-PDF_Editor-thumbnail-pages",
+            "application/x-MrCoopersPDF-thumbnail-pages",
             json.dumps(selected_pages).encode("utf-8"),
         )
         drag.setMimeData(mime_data)
@@ -235,7 +235,7 @@ class ThumbnailListView(QListView):
                     self._update_drop_target(self._last_drag_pos)
 
     def dragEnterEvent(self, event):
-        if event.mimeData().hasFormat("application/x-PDF_Editor-thumbnail-pages"):
+        if event.mimeData().hasFormat("application/x-MrCoopersPDF-thumbnail-pages"):
             m = self.model()
             if not m or m.rowCount() <= 0:
                 event.ignore()
@@ -246,7 +246,7 @@ class ThumbnailListView(QListView):
             super().dragEnterEvent(event)
 
     def dragMoveEvent(self, event):
-        if event.mimeData().hasFormat("application/x-PDF_Editor-thumbnail-pages"):
+        if event.mimeData().hasFormat("application/x-MrCoopersPDF-thumbnail-pages"):
             pos = (
                 event.position().toPoint()
                 if hasattr(event, "position")
@@ -289,11 +289,11 @@ class ThumbnailListView(QListView):
         self._drop_target_row = -1
         self.viewport().update()
 
-        if event.mimeData().hasFormat("application/x-PDF_Editor-thumbnail-pages"):
+        if event.mimeData().hasFormat("application/x-MrCoopersPDF-thumbnail-pages"):
             try:
                 raw_bytes = bytes(
                     event.mimeData().data(
-                        "application/x-PDF_Editor-thumbnail-pages"
+                        "application/x-MrCoopersPDF-thumbnail-pages"
                     )
                 )
                 pages = json.loads(raw_bytes.decode("utf-8"))

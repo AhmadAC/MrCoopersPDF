@@ -1,5 +1,5 @@
 # app/viewer/panel_page_ops.py
-"""PDF_Editor – Multi-page operations, page clipboard (cut/copy/paste), drag/drop reordering, and thumbnail action handlers."""
+"""MrCoopersPDF – Multi-page operations, page clipboard (cut/copy/paste), drag/drop reordering, and thumbnail action handlers."""
 from __future__ import annotations
 
 import contextlib
@@ -542,7 +542,7 @@ class PanelPageOpsMixin(_Base):
         QMessageBox.information(
             self,
             t("msg.info"),
-            "PDF_Editor renders page thumbnails dynamically on the fly without increasing the PDF file size. Embedded thumbnail streams are an obsolete legacy feature not needed for modern viewers.",
+            "MrCoopersPDF renders page thumbnails dynamically on the fly without increasing the PDF file size. Embedded thumbnail streams are an obsolete legacy feature not needed for modern viewers.",
         )
 
     def _rotate_pages(self, pages: list[int], delta: int) -> None:
@@ -616,7 +616,7 @@ class PanelPageOpsMixin(_Base):
             for p_idx in valid_pages:
                 cut_doc.insert_pdf(doc, from_page=p_idx, to_page=p_idx)
 
-            fd, tmp_cut = tempfile.mkstemp(prefix="PDF_Editor_cut_", suffix=".pdf")
+            fd, tmp_cut = tempfile.mkstemp(prefix="MrCoopersPDF_cut_", suffix=".pdf")
             os.close(fd)
             atomic_pdf_write(
                 cut_doc,
@@ -675,7 +675,7 @@ class PanelPageOpsMixin(_Base):
                 copy_doc.insert_pdf(doc, from_page=p_idx, to_page=p_idx)
             doc.close()
 
-            fd, tmp_copy = tempfile.mkstemp(prefix="PDF_Editor_copy_", suffix=".pdf")
+            fd, tmp_copy = tempfile.mkstemp(prefix="MrCoopersPDF_copy_", suffix=".pdf")
             os.close(fd)
             atomic_pdf_write(
                 copy_doc,

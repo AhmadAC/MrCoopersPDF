@@ -1,5 +1,5 @@
 # app/viewer/canvas_gesture_router.py
-"""PDF_Editor – Mouse gesture routing for canvas interactions (signatures, crop, drag-to-highlight)."""
+"""MrCoopersPDF – Mouse gesture routing for canvas interactions (signatures, crop, drag-to-highlight)."""
 
 from __future__ import annotations
 

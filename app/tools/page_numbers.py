@@ -1,5 +1,5 @@
 # app/tools/page_numbers.py
-"""PDF_Editor – TabPageNumbers: add page numbers to a PDF with font selection, live preview, JSON preference persistence, SVG icons, and undo/redo."""
+"""MrCoopersPDF – TabPageNumbers: add page numbers to a PDF with font selection, live preview, JSON preference persistence, SVG icons, and undo/redo."""
 
 import contextlib
 import json
@@ -72,10 +72,10 @@ def _page_numbers_config_file() -> str:
     """Resolve destination path for page_numbers_settings.json."""
     if sys.platform in ("win32", "darwin"):
         return os.path.normpath(
-            os.path.join(os.path.expanduser("~"), ".PDF_Editor_page_numbers_settings.json")
+            os.path.join(os.path.expanduser("~"), ".MrCoopersPDF_page_numbers_settings.json")
         )
     xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    d = os.path.join(xdg, "PDF_Editor")
+    d = os.path.join(xdg, "MrCoopersPDF")
     os.makedirs(d, exist_ok=True)
     return os.path.normpath(os.path.join(d, "page_numbers_settings.json"))
 

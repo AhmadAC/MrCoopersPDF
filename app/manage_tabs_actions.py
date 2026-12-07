@@ -1,5 +1,5 @@
 # app/manage_tabs_actions.py
-"""PDF_Editor – Tab population, sorting, popup preview control, and tab manipulation mixin."""
+"""MrCoopersPDF – Tab population, sorting, popup preview control, and tab manipulation mixin."""
 
 from __future__ import annotations
 

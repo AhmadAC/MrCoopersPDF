@@ -1,6 +1,6 @@
 
 # app/viewer/canvas_selection_engine.py
-"""PDF_Editor – Character-level text selection engine and line extraction."""
+"""MrCoopersPDF – Character-level text selection engine and line extraction."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any

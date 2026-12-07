@@ -1,5 +1,5 @@
 # app/viewer/split_presentation.py
-"""PDF_Editor – Fullscreen side-by-side split presentation widget hosting two independent PDF presentation panes."""
+"""MrCoopersPDF – Fullscreen side-by-side split presentation widget hosting two independent PDF presentation panes."""
 
 from __future__ import annotations
 

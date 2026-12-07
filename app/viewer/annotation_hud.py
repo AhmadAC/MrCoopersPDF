@@ -1,4 +1,4 @@
-"""PDF_Editor – Floating HUD toolbar for presentation-mode annotations."""
+"""MrCoopersPDF – Floating HUD toolbar for presentation-mode annotations."""
 
 from PySide6.QtCore import Qt, Signal, QSize, QRectF, QPointF
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QTransform

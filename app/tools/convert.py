@@ -1,4 +1,4 @@
-"""PDF_Editor – TabConverter: convert PDF to images, DOCX, TXT, PPTX, XLSX, HTML, EPUB."""
+"""MrCoopersPDF – TabConverter: convert PDF to images, DOCX, TXT, PPTX, XLSX, HTML, EPUB."""
 
 from __future__ import annotations
 
@@ -1024,7 +1024,7 @@ class TabConverter(BasePage):
                     raise WrongPasswordError(t("tool.err.wrong_password"))
             try:
                 book = epub.EpubBook()
-                book.set_identifier(f"PDF_Editor-{os.path.basename(pdf_path)}")
+                book.set_identifier(f"MrCoopersPDF-{os.path.basename(pdf_path)}")
                 book.set_title(os.path.splitext(os.path.basename(pdf_path))[0])
                 book.set_language("en")
                 chapters = []

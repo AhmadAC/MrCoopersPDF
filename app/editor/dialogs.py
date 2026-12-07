@@ -1,5 +1,5 @@
 # app/editor/dialogs.py
-"""PDF_Editor – editor dialogs: password, text edit, text insert, note, signature with SVG icons."""
+"""MrCoopersPDF – editor dialogs: password, text edit, text insert, note, signature with SVG icons."""
 
 import os
 import tempfile

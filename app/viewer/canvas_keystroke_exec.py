@@ -1,5 +1,5 @@
 # app/viewer/canvas_keystroke_exec.py
-"""PDF_Editor – Keyboard navigation, shortcuts, undo/redo, page clipboard, and active item manipulation."""
+"""MrCoopersPDF – Keyboard navigation, shortcuts, undo/redo, page clipboard, and active item manipulation."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable

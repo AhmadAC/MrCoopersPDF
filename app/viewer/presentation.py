@@ -1,5 +1,5 @@
 # app/viewer/presentation.py
-"""PDF_Editor – Presentation mode facade: fullscreen single-page viewer (standalone or split-embedded) with transitions, auto-advance, and annotation sync."""
+"""MrCoopersPDF – Presentation mode facade: fullscreen single-page viewer (standalone or split-embedded) with transitions, auto-advance, and annotation sync."""
 
 from __future__ import annotations
 

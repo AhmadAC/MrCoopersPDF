@@ -1,5 +1,5 @@
 # app/manage_tabs_dialog.py
-"""PDF_Editor – ManageTabsDialog facade composing tab preview, custom list, and tab management actions."""
+"""MrCoopersPDF – ManageTabsDialog facade composing tab preview, custom list, and tab management actions."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ class ManageTabsDialog(ManageTabsActionsMixin, QDialog):
     def __init__(self, main_window: MainWindow) -> None:
         super().__init__(main_window)
         self.win = main_window
-        self.setWindowTitle("Manage & Switch Tabs — PDF_Editor")
+        self.setWindowTitle("Manage & Switch Tabs — MrCoopersPDF")
         self.setModal(True)
         self.setMinimumSize(820, 560)
         self.resize(880, 600)

@@ -1,6 +1,6 @@
 # app\pdf_io.py
 
-"""PDF_Editor – pdf_io: low-level atomic PDF write and writability helpers.
+"""MrCoopersPDF – pdf_io: low-level atomic PDF write and writability helpers.
 
 Extracted from :class:`app.base.BasePage` (R3) so the same safe-write
 logic is shared by BOTH the tool pages (via

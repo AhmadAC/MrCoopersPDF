@@ -1,5 +1,5 @@
 # app/editor/canvas_overlay1.py
-"""PDF_Editor – CanvasOverlayManager facade: composes overlay actions, detection, and geometry helpers."""
+"""MrCoopersPDF – CanvasOverlayManager facade: composes overlay actions, detection, and geometry helpers."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 # app/window_recent_menu.py
-"""PDF_Editor – Searchable recent files history popup menu with real-time multi-token filtering, persistent multi-tab opening, and SVG icons."""
+"""MrCoopersPDF – Searchable recent files history popup menu with real-time multi-token filtering, persistent multi-tab opening, and SVG icons."""
 
 from __future__ import annotations
 

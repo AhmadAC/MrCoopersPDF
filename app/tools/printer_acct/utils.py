@@ -51,7 +51,7 @@ def ensure_preferences_file() -> str:
             json.dump(DEFAULT_PREFERENCES, f, indent=4)
         return target_path
     except Exception:
-        fallback_path = os.path.expanduser("~/.PDF_Editor_printer_preferences.json")
+        fallback_path = os.path.expanduser("~/.MrCoopersPDF_printer_preferences.json")
         try:
             if not os.path.isfile(fallback_path):
                 with open(fallback_path, "w", encoding="utf-8") as f:

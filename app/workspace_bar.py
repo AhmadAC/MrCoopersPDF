@@ -1,6 +1,6 @@
 
 # app/workspace_bar.py
-"""PDF_Editor – WorkspaceBar: top toolbar for workspace actions, split screen, and navigation using SVG icons."""
+"""MrCoopersPDF – WorkspaceBar: top toolbar for workspace actions, split screen, and navigation using SVG icons."""
 
 from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtWidgets import (

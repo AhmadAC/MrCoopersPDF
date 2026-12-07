@@ -1,6 +1,6 @@
 # app/editor/text_reinsert.py
 
-"""PDF_Editor – pure typographic-fidelity helpers for text-edit reinsertion with multi-color runs and custom system font embedding."""
+"""MrCoopersPDF – pure typographic-fidelity helpers for text-edit reinsertion with multi-color runs and custom system font embedding."""
 
 import html
 import logging
@@ -10,7 +10,7 @@ from app.utils import find_system_font_file
 
 _log = logging.getLogger(__name__)
 
-_EMBED_FAMILY = "PDF_EditorEmbeddedFont"
+_EMBED_FAMILY = "MrCoopersPDFEmbeddedFont"
 _MIN_LEGIBLE_SCALE = 0.6
 _FONT_STYLE_SUFFIXES = (
     "regular", "book", "roman", "medium", "semibold", "demibold",
@@ -145,7 +145,7 @@ def _build_embed_archive(fitz, doc, page, edit: dict, new_txt: str):
                     content = f_in.read()
                 if content and len(content) >= 256:
                     ext_str = os.path.splitext(sys_ttf)[1].lstrip(".") or "ttf"
-                    ref = f"PDF_Editor_custom.{ext_str}"
+                    ref = f"MrCoopersPDF_custom.{ext_str}"
                     arch = fitz.Archive()
                     arch.add(content, ref)
                     return arch, ref
@@ -194,7 +194,7 @@ def _build_embed_archive(fitz, doc, page, edit: dict, new_txt: str):
     except Exception:
         return None, None
 
-    ref = "PDF_Editor_embed." + ((ext_ or "ttf").lstrip(".") or "ttf")
+    ref = "MrCoopersPDF_embed." + ((ext_ or "ttf").lstrip(".") or "ttf")
     try:
         arch = fitz.Archive()
         arch.add(content, ref)

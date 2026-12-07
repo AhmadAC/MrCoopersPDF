@@ -1,5 +1,5 @@
 # app/window_actions.py
-"""PDF_Editor – WindowActionsMixin facade: navigation, themes, titlebar formatting, unsaved dirty indicators, presentation mode, reset, and viewer UI interactions."""
+"""MrCoopersPDF – WindowActionsMixin facade: navigation, themes, titlebar formatting, unsaved dirty indicators, presentation mode, reset, and viewer UI interactions."""
 
 from __future__ import annotations
 
@@ -197,9 +197,9 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
 
         if hasattr(self, "setWindowTitle"):
             if active_name:
-                self.setWindowTitle(f"PDF_Editor - {'* ' if active_dirty else ''}{active_name}")
+                self.setWindowTitle(f"MrCoopersPDF - {'* ' if active_dirty else ''}{active_name}")
             else:
-                self.setWindowTitle("PDF_Editor")
+                self.setWindowTitle("MrCoopersPDF")
         self._update_breadcrumb()
 
     def _handle_global_reset(self) -> None:
@@ -685,7 +685,7 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
                             doc.authenticate(pres_password)
                         pending_copy = [dict(e) for e in user_pending]
                         apply_pending_edits(doc, pending_copy)
-                        fd, temp_pres_path = tempfile.mkstemp(prefix="PDF_Editor_pres_", suffix=".pdf")
+                        fd, temp_pres_path = tempfile.mkstemp(prefix="MrCoopersPDF_pres_", suffix=".pdf")
                         os.close(fd)
                         doc.save(temp_pres_path, garbage=4, deflate=True)
                         pres_path = temp_pres_path

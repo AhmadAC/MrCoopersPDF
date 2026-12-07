@@ -1,6 +1,6 @@
 # app/tools/extract.py
 
-"""PDF_Editor – TabExtrair: extract PDF pages tool."""
+"""MrCoopersPDF – TabExtrair: extract PDF pages tool."""
 
 import contextlib
 import os

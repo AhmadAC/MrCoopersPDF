@@ -1,6 +1,6 @@
 
 # app/editor/tab_nav.py
-"""PDF_Editor – Navigation, thumbnails, TOC, splitter layout, and undoable thumbnail page operations for TabEditar."""
+"""MrCoopersPDF – Navigation, thumbnails, TOC, splitter layout, and undoable thumbnail page operations for TabEditar."""
 
 from __future__ import annotations
 
@@ -396,7 +396,7 @@ class TabNavMixin(_Base):
             "orig_out": orig_out,
         }
 
-        fd, temp_path = tempfile.mkstemp(prefix="PDF_Editor_editpages_", suffix=".pdf")
+        fd, temp_path = tempfile.mkstemp(prefix="MrCoopersPDF_editpages_", suffix=".pdf")
         os.close(fd)
         temp_path = os.path.normpath(temp_path)
 

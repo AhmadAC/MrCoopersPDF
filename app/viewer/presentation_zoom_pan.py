@@ -1,6 +1,6 @@
 
 # app/viewer/presentation_zoom_pan.py
-"""PDF_Editor – Presentation mode zoom calculations, mouse panning, and coordinate mapping mixin."""
+"""MrCoopersPDF – Presentation mode zoom calculations, mouse panning, and coordinate mapping mixin."""
 
 from __future__ import annotations
 

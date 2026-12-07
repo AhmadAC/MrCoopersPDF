@@ -1,7 +1,7 @@
 
 
 # app/editor/tab.py
-"""PDF_Editor – TabEditar facade: visual PDF editor tab with Fill & Sign, Foxit-style object editing, grouping/ungrouping, and typography styling."""
+"""MrCoopersPDF – TabEditar facade: visual PDF editor tab with Fill & Sign, Foxit-style object editing, grouping/ungrouping, and typography styling."""
 
 from __future__ import annotations
 

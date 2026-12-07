@@ -1,10 +1,10 @@
-"""PDF_Editor – design system constants (colours / theme)."""
+"""MrCoopersPDF – design system constants (colours / theme)."""
 
 import os as _os
 DESKTOP = _os.path.join(_os.path.expanduser("~"), "Desktop")
 
 APP_VERSION = "1.15.0"
-GITHUB_REPO = "nelsonduarte/PDF_Editor"
+GITHUB_REPO = "nelsonduarte/MrCoopersPDF"
 
 # Unified open filter allowing all files and supported conversion types
 OPEN_ALL_FILES_FILTER = (

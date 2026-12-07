@@ -1,5 +1,5 @@
 # app/window_tools_router.py
-"""PDF_Editor – Tool activation, sidebar navigation dispatch, and preview synchronizations mixin."""
+"""MrCoopersPDF – Tool activation, sidebar navigation dispatch, and preview synchronizations mixin."""
 
 from __future__ import annotations
 

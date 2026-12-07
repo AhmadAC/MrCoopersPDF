@@ -1,7 +1,7 @@
 
 # app/i18n.py
 
-"""PDF_Editor – Internationalization (i18n) module."""
+"""MrCoopersPDF – Internationalization (i18n) module."""
 import contextlib
 import json
 import locale
@@ -19,8 +19,8 @@ _LANG: str = "en"
 
 _CONFIG_LOCK = threading.RLock()
 
-_LEGACY_CONFIG = os.path.join(os.path.expanduser("~"), ".PDF_Editor_config.json")
-_LEGACY_SIGNATURE = os.path.join(os.path.expanduser("~"), ".PDF_Editor_signature.png")
+_LEGACY_CONFIG = os.path.join(os.path.expanduser("~"), ".MrCoopersPDF_config.json")
+_LEGACY_SIGNATURE = os.path.join(os.path.expanduser("~"), ".MrCoopersPDF_signature.png")
 
 
 def _resolve_config_paths() -> tuple[str, str]:
@@ -32,7 +32,7 @@ def _resolve_config_paths() -> tuple[str, str]:
     xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
         os.path.expanduser("~"), ".config"
     )
-    d = os.path.join(xdg, "PDF_Editor")
+    d = os.path.join(xdg, "MrCoopersPDF")
     return os.path.join(d, "config.json"), os.path.join(d, "signature.png")
 
 
@@ -426,12 +426,12 @@ def add_recent_file(path: str):
 def get_signatures_dir() -> str:
     """Directory where saved signatures (PNG/SVG) are stored."""
     if sys.platform in ("win32", "darwin"):
-        d = os.path.join(os.path.expanduser("~"), ".PDF_Editor_signatures")
+        d = os.path.join(os.path.expanduser("~"), ".MrCoopersPDF_signatures")
     else:
         xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
             os.path.expanduser("~"), ".config"
         )
-        d = os.path.join(xdg, "PDF_Editor", "signatures")
+        d = os.path.join(xdg, "MrCoopersPDF", "signatures")
     os.makedirs(d, exist_ok=True)
     return d
 

@@ -1,5 +1,5 @@
 # app/manage_tabs_preview.py
-"""PDF_Editor – Page 1 preview popup, thumbnail rendering, roles, and natural sorting helpers."""
+"""MrCoopersPDF – Page 1 preview popup, thumbnail rendering, roles, and natural sorting helpers."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 # app/tools/watermark.py
-"""PDF_Editor – TabMarcaDagua facade: stamps PDF A onto PDF B with independent opacities, open-tab selectors, omitted-page retention, and new-tab output."""
+"""MrCoopersPDF – TabMarcaDagua facade: stamps PDF A onto PDF B with independent opacities, open-tab selectors, omitted-page retention, and new-tab output."""
 
 from __future__ import annotations
 

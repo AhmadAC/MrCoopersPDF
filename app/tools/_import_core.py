@@ -1,5 +1,5 @@
 # app/tools/_import_core.py
-"""PDF_Editor – Central coordinator and format routing for PDF conversion."""
+"""MrCoopersPDF – Central coordinator and format routing for PDF conversion."""
 
 import contextlib
 import html
@@ -145,7 +145,7 @@ def convert_file_to_pdf(file_path: str, out_pdf_path: str | None = None) -> str:
         return file_path
 
     if out_pdf_path is None:
-        fd, out_pdf_path = tempfile.mkstemp(prefix="PDF_Editor_conv_", suffix=".pdf", dir=_get_shared_tmp_dir())
+        fd, out_pdf_path = tempfile.mkstemp(prefix="MrCoopersPDF_conv_", suffix=".pdf", dir=_get_shared_tmp_dir())
         os.close(fd)
 
     ext = os.path.splitext(file_path)[1].lower()

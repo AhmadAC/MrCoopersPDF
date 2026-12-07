@@ -1,6 +1,6 @@
 # app/base.py
 
-"""PDF_Editor – BasePage: standard page layout (header + scroll + action bar)."""
+"""MrCoopersPDF – BasePage: standard page layout (header + scroll + action bar)."""
 
 import os
 import tempfile
@@ -130,7 +130,7 @@ class BasePage(QWidget):
 
     def _make_pipeline_temp(self, input_path: str, drop_widget=None) -> str:
         if self._pipeline_tmp_dir is None:
-            self._pipeline_tmp_dir = tempfile.mkdtemp(prefix="PDF_Editor_")
+            self._pipeline_tmp_dir = tempfile.mkdtemp(prefix="MrCoopersPDF_")
         default_name = (getattr(drop_widget, "_default", "") or "result.pdf") if drop_widget else "result.pdf"
         if input_path:
             base, ext = os.path.splitext(os.path.basename(input_path))

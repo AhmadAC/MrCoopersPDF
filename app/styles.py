@@ -1,6 +1,6 @@
 # app/styles.py
 
-"""PDF_Editor – stylesheet strings (dark + light themes)."""
+"""MrCoopersPDF – stylesheet strings (dark + light themes)."""
 
 import os
 import tempfile
@@ -16,7 +16,7 @@ _CHECK_SVG_CONTENT = """<svg xmlns="http://www.w3.org/2000/svg" width="16" heigh
 <polyline points="20 6 9 17 4 12"/>
 </svg>"""
 
-_CHECK_SVG_FILE = os.path.join(tempfile.gettempdir(), "pdf_editor_check_white.svg")
+_CHECK_SVG_FILE = os.path.join(tempfile.gettempdir(), "MrCoopersPDF_check_white.svg")
 try:
     with open(_CHECK_SVG_FILE, "w", encoding="utf-8") as _f:
         _f.write(_CHECK_SVG_CONTENT)

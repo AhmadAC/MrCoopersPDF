@@ -1,5 +1,5 @@
 # app/tools/_import_external.py
-"""PDF_Editor – External CLI wrapper tools for document conversion."""
+"""MrCoopersPDF – External CLI wrapper tools for document conversion."""
 
 import logging
 import os
@@ -61,7 +61,7 @@ def _convert_via_onlyoffice(doc_path: str, pdf_path: str) -> bool:
         abs_pdf = os.path.abspath(pdf_path)
         
         if "flatpak-spawn" in cmd_base or os.environ.get("FLATPAK_ID"):
-            tmp_base = os.path.expanduser("~/.cache/PDF_Editor_oo_tmp")
+            tmp_base = os.path.expanduser("~/.cache/MrCoopersPDF_oo_tmp")
             os.makedirs(tmp_base, exist_ok=True)
             tmp_dir = tempfile.mkdtemp(dir=tmp_base)
         else:
@@ -133,7 +133,7 @@ def _convert_via_libreoffice(doc_path: str, pdf_path: str) -> bool:
         abs_pdf = os.path.abspath(pdf_path)
         
         if "flatpak-spawn" in cmd_base or os.environ.get("FLATPAK_ID"):
-            tmp_base = os.path.expanduser("~/.cache/PDF_Editor_lo_tmp")
+            tmp_base = os.path.expanduser("~/.cache/MrCoopersPDF_lo_tmp")
             os.makedirs(tmp_base, exist_ok=True)
             tmp_dir = tempfile.mkdtemp(dir=tmp_base)
         else:

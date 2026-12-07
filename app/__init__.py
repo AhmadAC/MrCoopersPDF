@@ -1,1 +1,1 @@
-"""PDF_Editor – app package."""
+"""MrCoopersPDF – app package."""

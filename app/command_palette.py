@@ -1,5 +1,5 @@
 # app/command_palette.py
-"""PDF_Editor – Command Palette dialog: searchable quick-action launcher accessible via Alt+P."""
+"""MrCoopersPDF – Command Palette dialog: searchable quick-action launcher accessible via Alt+P."""
 
 from __future__ import annotations
 
