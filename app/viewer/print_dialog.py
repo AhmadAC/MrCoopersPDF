@@ -7,7 +7,6 @@ import os
 import socket
 import subprocess
 import sys
-import tempfile
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
@@ -20,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from app.utils import parse_pages
 from app.viewer.print_utils import _find_accounting_history_file, _is_linux
-from app.viewer.print_worker import _FastPrintWorker
+from app.print_engine import _FastPrintWorker, describe_net_error, parse_host_port
 from app.viewer.print_dialog_ui import setup_print_dialog_ui, apply_dialog_stylesheet
 
 try:
@@ -31,6 +30,9 @@ except Exception:
     HAS_FITZ = False
 
 _log = logging.getLogger(__name__)
+
+# Workers that were still blocked in a network call when their dialog closed.
+_ORPHAN_WORKERS: list = []
 
 PW_FILE = os.path.join(os.path.dirname(__file__), "pw.json")
 
@@ -234,7 +236,7 @@ class _PdfPrintDialog(QDialog):
 
         if _is_linux():
             try:
-                res = subprocess.run(["lpstat", "-e"], capture_output=True, text=True)
+                res = subprocess.run(["lpstat", "-e"], capture_output=True, text=True, timeout=5)
                 for q in res.stdout.splitlines():
                     q = q.strip()
                     if q and not any(q in self.cmb_printer.itemText(i) for i in range(self.cmb_printer.count())):
@@ -256,15 +258,18 @@ class _PdfPrintDialog(QDialog):
             self.btn_print.setText("Send Print Job")
 
     def _test_printer_ip(self):
-        ip = self.edit_ip.text().strip()
-        if not ip:
-            QMessageBox.warning(self, "Validation", "Please enter an IP address.")
+        try:
+            host, port = parse_host_port(self.edit_ip.text())
+        except ValueError as e:
+            QMessageBox.warning(self, "Validation", str(e))
             return
         try:
-            with socket.create_connection((ip, 9100), timeout=1.5):
-                QMessageBox.information(self, "Online", f"Printer at {ip}:9100 is ONLINE and ready for Port 9100 printing.")
+            with socket.create_connection((host, port), timeout=2.5):
+                pass
         except Exception as e:
-            QMessageBox.critical(self, "Offline / Refused", f"Cannot connect to {ip}:9100:\n{e}")
+            QMessageBox.critical(self, "Offline / Refused", describe_net_error(host, port, e))
+            return
+        QMessageBox.information(self, "Online", f"Printer at {host}:{port} is ONLINE and ready for Port {port} printing.")
 
     def _set_range_odd(self):
         self.rad_custom.setChecked(True)
@@ -415,12 +420,26 @@ class _PdfPrintDialog(QDialog):
                 raise ValueError("Custom page range is empty.")
             return parse_pages(txt, self.total_pages)
 
-    @staticmethod
-    def _is_file_printer(printer_name: str) -> bool:
+    _VIRTUAL_PRINTERS = (
+        "microsoft print to pdf", "xps document writer", "document writer", "print to file",
+        "onenote", "cutepdf", "pdfcreator", "pdf24", "bullzip", "adobe pdf", "foxit pdf",
+        "dopdf", "primopdf", "save as pdf", "pdf printer", "to pdf",
+    )
+
+    @classmethod
+    def _is_file_printer(cls, printer_name: str) -> bool:
+        """True for 'print to file' drivers (they need a save-as dialog).
+
+        The old test was ``"pdf" in name`` which also matched real devices whose queue name
+        merely contains "PDF" (e.g. 'ApeosPort PDF Direct') and popped a save dialog for them.
+        """
         name = (printer_name or "").lower()
-        return any(k in name for k in ("pdf", "xps", "document writer", "print to file"))
+        return any(k in name for k in cls._VIRTUAL_PRINTERS) or name.strip() in ("pdf", "xps")
 
     def _start_print_job(self):
+        if self.worker is not None and self.worker.isRunning():
+            return  # double-click on Print: never queue the same job twice
+
         try:
             pages = self._resolve_target_pages()
         except Exception as e:
@@ -431,211 +450,106 @@ class _PdfPrintDialog(QDialog):
             QMessageBox.warning(self, "Invalid Range", "No pages selected to print.")
             return
 
+        p_data = self.cmb_printer.itemData(self.cmb_printer.currentIndex())
+        ip = self.edit_ip.text().strip()
+        if p_data == "socket":
+            try:
+                parse_host_port(ip)
+            except ValueError as e:
+                QMessageBox.warning(self, "Printer Address", str(e))
+                return
+
         self._save_accounting_history()
 
-        p_idx = self.cmb_printer.currentIndex()
-        p_data = self.cmb_printer.itemData(p_idx)
+        # None = whole document: the engine then sends the original file untouched (fastest path)
+        subset = None if (self.rad_all.isChecked() or pages == list(range(self.total_pages))) else pages
 
-        duplex_val = self.cmb_duplex.currentText()
-        paper_val = self.cmb_paper.currentText()
-        color_val = self.cmb_color.currentText()
-        is_color = ("Color" in color_val and "Black" not in color_val and "Mono" not in color_val)
-        is_grayscale = not is_color
-
-        copies_val = self.spin_copies.value()
-        collate_val = self.chk_collate.isChecked()
-        orient_setting = self.cmb_orient.currentText()
-
-        user = self.edit_acct_user.text().strip() or "none"
-        pin = self.edit_acct_pin.text().strip()
-        acct = self.edit_acct_id.text().strip()
-
-        target_pdf = self.doc_path
-
-        need_temp = (is_grayscale or self.rad_custom.isChecked() or self.rad_current.isChecked() or orient_setting != "Auto (Match PDF)")
-        if need_temp:
-            try:
-                if fitz is not None:
-                    doc = fitz.open(self.doc_path)
-                    if self.password and doc.needs_pass:
-                        doc.authenticate(self.password)
-                    sliced_doc = fitz.open()
-
-                    csGRAY = getattr(fitz, "csGRAY")
-
-                    for p in pages:
-                        if 0 <= p < doc.page_count:
-                            page = doc[p]
-                            page_rot_delta = 0
-                            is_nat_land = (page.rect.width > page.rect.height)
-                            if "Landscape" in orient_setting and not is_nat_land:
-                                page_rot_delta = 90
-                            elif "Portrait" in orient_setting and is_nat_land:
-                                page_rot_delta = 90
-
-                            if page_rot_delta:
-                                page.set_rotation((page.rotation + page_rot_delta) % 360)
-
-                            if is_grayscale:
-                                pix = page.get_pixmap(dpi=300, colorspace=csGRAY, alpha=False)
-                                new_page = sliced_doc.new_page(width=page.rect.width, height=page.rect.height)
-                                new_page.insert_image(page.rect, stream=pix.tobytes("jpeg"))
-                            else:
-                                sliced_doc.insert_pdf(doc, from_page=p, to_page=p)
-
-                    doc.close()
-                    fd, tmp_out = tempfile.mkstemp(prefix="MrCoopersPDF_print_", suffix=".pdf")
-                    os.close(fd)
-                    sliced_doc.save(tmp_out, garbage=4, deflate=True)
-                    sliced_doc.close()
-                    self.temp_slice_path = tmp_out
-                    target_pdf = tmp_out
-                else:
-                    QMessageBox.warning(self, "Missing Dependency", "PyMuPDF (fitz) is required for advanced printing options.")
-                    return
-            except Exception as ex:
-                QMessageBox.critical(self, "Page Processing Error", f"Failed to prepare pages for printing:\n{ex}")
-                return
+        job = {
+            "pages": subset,
+            "password": self.password,
+            "copies": self.spin_copies.value(),
+            "collate": self.chk_collate.isChecked(),
+            "duplex": self.cmb_duplex.currentText(),
+            "paper": self.cmb_paper.currentText(),
+            "color": self.cmb_color.currentText(),
+            "orient": self.cmb_orient.currentText(),
+            "user": self.edit_acct_user.text().strip() or "none",
+            "pin": self.edit_acct_pin.text().strip(),
+            "acct": self.edit_acct_id.text().strip(),
+            "jobname": os.path.basename(self.doc_path),
+        }
 
         if p_data == "socket":
-            ip = self.edit_ip.text().strip()
-            if not ip:
-                QMessageBox.warning(self, "Missing IP", "Printer IP Address is required for Direct Port 9100.")
-                return
-
-            try:
-                with open(target_pdf, "rb") as f:
-                    pdf_bytes = f.read()
-
-                pjl = [
-                    "\x1b%-12345X@PJL",
-                    f'@PJL SET JOBATTR = "@JOAU={user}"',
-                    f'@PJL SET JOBATTR = "@JOAP={pin}"',
-                ]
-                if acct:
-                    pjl.append(f'@PJL SET JOBATTR = "@DAID={acct}"')
-                pjl.append(f'@PJL SET JOBNAME = "{os.path.basename(self.doc_path)}"')
-                
-                if collate_val:
-                    pjl.append(f"@PJL SET QTY = {copies_val}")
-                else:
-                    pjl.append(f"@PJL SET COPIES = {copies_val}")
-                    
-                pjl.append(f"@PJL SET PAPER = {paper_val}")
-
-                if "Landscape" in orient_setting:
-                    pjl.append("@PJL SET ORIENTATION = LANDSCAPE")
-                elif "Portrait" in orient_setting:
-                    pjl.append("@PJL SET ORIENTATION = PORTRAIT")
-
-                if is_color:
-                    pjl.append("@PJL SET COLORMODE = COLOR")
-                    pjl.append("@PJL SET RENDERMODE = COLOR")
-                else:
-                    pjl.append("@PJL SET COLORMODE = MONO")
-                    pjl.append("@PJL SET RENDERMODE = GRAYSCALE")
-                    pjl.append("@PJL SET DATAMODE = GRAYSCALE")
-                    pjl.append("@PJL SET COLOR = OFF")
-                    pjl.append("@PJL SET PROCESSCOLOR = OFF")
-
-                if "Long Edge" in duplex_val:
-                    pjl.append("@PJL SET DUPLEX = ON\r\n@PJL SET BINDING = LONGEDGE")
-                elif "Short Edge" in duplex_val:
-                    pjl.append("@PJL SET DUPLEX = ON\r\n@PJL SET BINDING = SHORTEDGE")
-                else:
-                    pjl.append("@PJL SET DUPLEX = OFF")
-
-                pjl.append("@PJL ENTER LANGUAGE = PDF\r\n")
-                payload = "\r\n".join(pjl).encode("latin-1") + pdf_bytes + b"\r\n\x1b%-12345X"
-
-                self._dispatch_worker("socket", ip, payload, {"port": 9100})
-            except Exception as e:
-                self._cleanup_temp_slice()
-                QMessageBox.critical(self, "Setup Error", str(e))
-                return
-
+            self._dispatch_worker("socket", ip, self.doc_path, {**job, "port": 9100})
         elif isinstance(p_data, tuple) and p_data[0] == "cups":
-            queue_name = p_data[1]
-            self._dispatch_worker(
-                "cups",
-                queue_name,
-                target_pdf,
-                {
-                    "copies": copies_val,
-                    "collate": collate_val,
-                    "duplex": duplex_val,
-                    "paper": paper_val,
-                    "color": color_val,
-                    "user": user,
-                    "orient": orient_setting,
-                },
-            )
+            self._dispatch_worker("cups", p_data[1], self.doc_path, job)
         else:
             printer_name = p_data[1] if isinstance(p_data, tuple) else self.cmb_printer.currentText()
             output_file = None
             if self._is_file_printer(printer_name):
                 base, _ = os.path.splitext(os.path.basename(self.doc_path))
-                filt = "PDF Files (*.pdf)" if "xps" not in printer_name.lower() else "XPS Files (*.xps)"
-                def_ext = ".xps" if "xps" in printer_name.lower() else ".pdf"
-                default_name = f"{base}_printed{def_ext}"
+                is_xps = "xps" in printer_name.lower()
+                filt = "XPS Files (*.xps)" if is_xps else "PDF Files (*.pdf)"
+                default_name = f"{base}_printed{'.xps' if is_xps else '.pdf'}"
                 start_dir = os.path.dirname(self.doc_path) if self.doc_path else ""
-                output_file, _ = QFileDialog.getSaveFileName(self, "Save Print Output As", os.path.join(start_dir, default_name), filt)
+                output_file, _ = QFileDialog.getSaveFileName(
+                    self, "Save Print Output As", os.path.join(start_dir, default_name), filt)
                 if not output_file:
-                    self._cleanup_temp_slice()
                     return
-
-            self._dispatch_worker(
-                "qprinter",
-                printer_name,
-                target_pdf,
-                {
-                    "copies": copies_val,
-                    "collate": collate_val,
-                    "duplex": duplex_val,
-                    "paper": paper_val,
-                    "color": color_val,
-                    "orient": orient_setting,
-                    "page_indices": pages if not self.temp_slice_path else None,
-                    "output_file": output_file,
-                },
-            )
+            self._dispatch_worker("qprinter", printer_name, self.doc_path, {**job, "output_file": output_file})
 
     def _dispatch_worker(self, job_type: str, target: str, payload_or_pdf, kwargs):
         self.btn_print.setEnabled(False)
-        self.btn_cancel.setEnabled(False)
         self.prog_bar.setValue(0)
         self.prog_bar.setVisible(True)
+        self.lbl_status.setText("Starting...")
 
-        self.worker = _FastPrintWorker(job_type, target, payload_or_pdf, kwargs, parent=self)
+        worker = _FastPrintWorker(job_type, target, payload_or_pdf, kwargs, parent=self)
+        self.worker = worker
 
         def on_prog(pct, msg):
             self.prog_bar.setValue(pct)
             self.lbl_status.setText(msg)
 
         def on_done(success, msg):
-            self.btn_print.setEnabled(True)
-            self.btn_cancel.setEnabled(True)
-            self.prog_bar.setVisible(False)
-            self._cleanup_temp_slice()
+            try:
+                self.btn_print.setEnabled(True)
+                self.prog_bar.setVisible(False)
+                self.worker = None
+                if success:
+                    self.accept()
+                elif not msg.startswith("Cancelled"):
+                    self.lbl_status.setText("")
+                    QMessageBox.critical(self, "Print Error", msg)
+            except RuntimeError:
+                pass  # dialog already destroyed (job outlived it)
 
-            if success:
-                self.accept()
-            else:
-                QMessageBox.critical(self, "Print Error", msg)
+        worker.progress.connect(on_prog)
+        worker.finished.connect(on_done)
+        worker.start()
 
-        self.worker.progress.connect(on_prog)
-        self.worker.finished.connect(on_done)
-        self.worker.start()
+    def _stop_worker(self, wait_ms: int = 4000):
+        """Cancel a running job and wait for the thread so it is never destroyed while running."""
+        w = self.worker
+        if w is None or not w.isRunning():
+            return
+        w.cancel()
+        if not w.wait(wait_ms):
+            # Blocked inside a socket call: keep the QThread alive until it ends on its own.
+            w.setParent(None)
+            _ORPHAN_WORKERS.append(w)
+            w.finished.connect(lambda *_a, _w=w: _ORPHAN_WORKERS.remove(_w) if _w in _ORPHAN_WORKERS else None)
+        self.worker = None
 
     def _cleanup_temp_slice(self):
-        if self.temp_slice_path and os.path.exists(self.temp_slice_path):
-            with contextlib.suppress(Exception):
-                os.unlink(self.temp_slice_path)
-            self.temp_slice_path = None
+        """Kept for backwards compatibility; the worker now owns (and deletes) temp files."""
+        self.temp_slice_path = None
+
+    def reject(self):
+        # Esc / Cancel button / window close all land here: stop the job first.
+        self._stop_worker()
+        super().reject()
 
     def closeEvent(self, event):
-        if self.worker and self.worker.isRunning():
-            self.worker.cancel()
-            self.worker.wait(1000)
-        self._cleanup_temp_slice()
+        self._stop_worker()
         super().closeEvent(event)

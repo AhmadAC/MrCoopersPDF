@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 create_shortcut.py
 Creates application shortcuts and registers file associations for MrCoopersPDF
@@ -14,7 +13,9 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
+
+SUPPORTED_EXTENSIONS = [".pdf"]
 
 
 def get_pythonw_executable() -> str:
@@ -69,17 +70,57 @@ def find_entry_script(project_root: Path) -> Path:
     return project_root / "main.py"
 
 
+def resolve_windows_icon(project_root: Path) -> Path | None:
+    """
+    Finds or generates a valid Windows .ico file.
+    Windows shell requires .ico (PNGs are ignored for context menus and DefaultIcon).
+    """
+    ico_path = project_root / "icon.ico"
+    if ico_path.exists():
+        return ico_path
+
+    png_path = project_root / "icon_512.png"
+    if not png_path.exists():
+        png_candidates = list(project_root.glob("*.png"))
+        if png_candidates:
+            png_path = png_candidates[0]
+
+    if png_path.exists():
+        try:
+            from PIL import Image
+
+            img = Image.open(png_path)
+            img.save(
+                ico_path,
+                format="ICO",
+                sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+            )
+            print(f"[INFO] Generated {ico_path.name} from {png_path.name}")
+            return ico_path
+        except Exception:
+            pass
+
+    return None
+
+
 def register_windows_association(
-    app_name: str, python_exe: str, target_script: Path, icon_path: Path | None
+    app_name: str,
+    python_exe: str,
+    target_script: Path,
+    icon_path: Path | None,
+    extensions: Sequence[str] = SUPPORTED_EXTENSIONS,
 ):
     """
-    Registers MrCoopersPDF under HKCU so Windows recognizes it as a valid handler
-    for .pdf files without needing compilation or administrator rights.
+    Registers the application under HKCU so Windows adds it to:
+    - The "Open with" submenu for the specified extensions.
+    - The "How do you want to open this file?" dialog.
+    - Direct Explorer context menu ("Open with <App>").
     """
     if sys.platform != "win32":
         return
 
     import ctypes
+
     try:
         import winreg as _winreg
         winreg: Any = _winreg
@@ -89,7 +130,6 @@ def register_windows_association(
     if winreg is None:
         return
 
-    # Ensure paths are absolute so Windows doesn't fail to locate the script
     python_exe_str = os.path.abspath(python_exe)
     target_script_str = os.path.abspath(target_script)
 
@@ -97,13 +137,21 @@ def register_windows_association(
     open_command = f'"{python_exe_str}" "{target_script_str}" "%1"'
     capabilities_path = rf"Software\{app_name}\Capabilities"
 
+    # Normalize extensions (.pdf, .PDF -> .pdf)
+    norm_exts = [
+        ext.lower() if ext.startswith(".") else f".{ext.lower()}"
+        for ext in extensions
+    ]
+
     try:
-        # 1. Create the ProgID and set the execution command
+        # 1. Create the ProgID and execution command
         with winreg.CreateKey(
             winreg.HKEY_CURRENT_USER, rf"Software\Classes\{prog_id}"
         ) as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, f"{app_name} PDF Document")
-            winreg.SetValueEx(key, "FriendlyTypeName", 0, winreg.REG_SZ, f"{app_name} PDF Document")
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, f"{app_name} Document")
+            winreg.SetValueEx(
+                key, "FriendlyTypeName", 0, winreg.REG_SZ, f"{app_name} Document"
+            )
 
         with winreg.CreateKey(
             winreg.HKEY_CURRENT_USER,
@@ -111,49 +159,79 @@ def register_windows_association(
         ) as key:
             winreg.SetValueEx(key, "", 0, winreg.REG_SZ, open_command)
 
-        # Handle Icon Assignment properly
-        icon_val = ""
-        if icon_path and icon_path.exists():
-            icon_str = str(icon_path.resolve())
-            icon_val = f'"{icon_str}",0'
+        # Handle Icon Assignment
+        icon_str = str(icon_path.resolve()) if (icon_path and icon_path.exists()) else ""
+        icon_val = f'"{icon_str}",0' if icon_str else ""
 
+        if icon_val:
             with winreg.CreateKey(
                 winreg.HKEY_CURRENT_USER,
                 rf"Software\Classes\{prog_id}\DefaultIcon",
             ) as key:
                 winreg.SetValueEx(key, "", 0, winreg.REG_SZ, icon_val)
 
-        # Give the ProgID a distinct Application identity
+        # Application identity
         with winreg.CreateKey(
             winreg.HKEY_CURRENT_USER, rf"Software\Classes\{prog_id}\Application"
         ) as key:
             winreg.SetValueEx(key, "ApplicationName", 0, winreg.REG_SZ, app_name)
             winreg.SetValueEx(key, "ApplicationCompany", 0, winreg.REG_SZ, app_name)
             winreg.SetValueEx(
-                key, "ApplicationDescription", 0, winreg.REG_SZ, f"{app_name} — fast desktop PDF editor"
+                key,
+                "ApplicationDescription",
+                0,
+                winreg.REG_SZ,
+                f"{app_name} — fast desktop PDF editor",
             )
             if icon_val:
                 winreg.SetValueEx(key, "ApplicationIcon", 0, winreg.REG_SZ, icon_val)
 
-        # Explicitly declare supported file types for this specific ProgID
+        # Supported types for this ProgID
         with winreg.CreateKey(
             winreg.HKEY_CURRENT_USER, rf"Software\Classes\{prog_id}\SupportedTypes"
         ) as key:
-            winreg.SetValueEx(key, ".pdf", 0, winreg.REG_SZ, "")
+            for ext in norm_exts:
+                winreg.SetValueEx(key, ext, 0, winreg.REG_SZ, "")
 
-        # 2. FORCE overwrite the base .pdf association to remove PDFApps footprint
-        with winreg.CreateKey(
-            winreg.HKEY_CURRENT_USER, r"Software\Classes\.pdf"
-        ) as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, prog_id)
+        # 2. Register for each extension
+        for ext in norm_exts:
+            # Associate extension to ProgID
+            with winreg.CreateKey(
+                winreg.HKEY_CURRENT_USER, rf"Software\Classes\{ext}"
+            ) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, prog_id)
 
-        # Add to .pdf OpenWithProgids so it shows up in "Open With"
-        with winreg.CreateKey(
-            winreg.HKEY_CURRENT_USER, r"Software\Classes\.pdf\OpenWithProgids"
-        ) as key:
-            winreg.SetValueEx(key, prog_id, 0, winreg.REG_SZ, "")
+            # Standard OpenWithProgids
+            with winreg.CreateKey(
+                winreg.HKEY_CURRENT_USER, rf"Software\Classes\{ext}\OpenWithProgids"
+            ) as key:
+                winreg.SetValueEx(key, prog_id, 0, winreg.REG_NONE, b"")
 
-        # 3. Register Application Capabilities for Windows 10/11 Default Apps settings
+            # CRITICAL: Windows 10 & 11 Explorer OpenWithProgids
+            # Explorer reads this specific key to populate the "Open with" flyout list
+            with winreg.CreateKey(
+                winreg.HKEY_CURRENT_USER,
+                rf"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\{ext}\OpenWithProgids",
+            ) as key:
+                winreg.SetValueEx(key, prog_id, 0, winreg.REG_NONE, b"")
+
+            # Direct Right-Click Context Menu ("Open with MrCoopersPDF")
+            context_menu_path = (
+                rf"Software\Classes\SystemFileAssociations\{ext}\shell\{app_name}"
+            )
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, context_menu_path) as key:
+                winreg.SetValueEx(
+                    key, "", 0, winreg.REG_SZ, f"Open with {app_name}"
+                )
+                if icon_str:
+                    winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, icon_str)
+
+            with winreg.CreateKey(
+                winreg.HKEY_CURRENT_USER, rf"{context_menu_path}\command"
+            ) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, open_command)
+
+        # 3. Register Application Capabilities for Default Apps Settings
         with winreg.CreateKey(
             winreg.HKEY_CURRENT_USER, capabilities_path
         ) as key:
@@ -169,14 +247,15 @@ def register_windows_association(
         with winreg.CreateKey(
             winreg.HKEY_CURRENT_USER, rf"{capabilities_path}\FileAssociations"
         ) as key:
-            winreg.SetValueEx(key, ".pdf", 0, winreg.REG_SZ, prog_id)
+            for ext in norm_exts:
+                winreg.SetValueEx(key, ext, 0, winreg.REG_SZ, prog_id)
 
         with winreg.CreateKey(
             winreg.HKEY_CURRENT_USER, r"Software\RegisteredApplications"
         ) as key:
             winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, capabilities_path)
 
-        # 4. Notify the Windows Shell to immediately refresh associations and icons
+        # 4. Notify Windows Shell to refresh associations and context menus immediately
         SHCNE_ASSOCCHANGED = 0x08000000
         SHCNF_IDLIST = 0x0000
         windll: Any = getattr(ctypes, "windll", None)
@@ -186,7 +265,7 @@ def register_windows_association(
             )
 
         print(
-            f"[SUCCESS] Registered Windows default app capabilities and icons for {app_name}"
+            f"[SUCCESS] Registered 'Open with' and context menu for: {', '.join(norm_exts)}"
         )
     except Exception as e:
         print(f"[ERROR] Failed registering Windows file association: {e}")
@@ -219,7 +298,7 @@ def create_windows_shortcut(
         if start_menu_dir.is_dir():
             destinations.append(start_menu_dir / f"{app_name}.lnk")
 
-    def ps_quote(s):
+    def ps_quote(s: Any) -> str:
         return "'" + str(s).replace("'", "''") + "'"
 
     print(f"Target interpreter : {python_exe}")
@@ -340,15 +419,13 @@ def main():
 
     if sys.platform == "win32":
         python_exe = get_pythonw_executable()
-        ico = project_root / "icon.ico"
-        png = project_root / "icon_512.png"
-        icon_path = ico if ico.exists() else (png if png.exists() else None)
+        icon_path = resolve_windows_icon(project_root)
 
         create_windows_shortcut(
             app_name, python_exe, target_script, project_root, icon_path
         )
         register_windows_association(
-            app_name, python_exe, target_script, icon_path
+            app_name, python_exe, target_script, icon_path, SUPPORTED_EXTENSIONS
         )
 
     elif sys.platform.startswith("linux"):
