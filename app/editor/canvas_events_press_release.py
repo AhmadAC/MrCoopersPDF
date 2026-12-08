@@ -1,4 +1,3 @@
-
 # app/editor/canvas_events_press_release.py
 """Mouse double-click, press, and release interaction handlers for PdfEditCanvas."""
 
@@ -86,6 +85,9 @@ class CanvasPressReleaseMixin:
     def handle_mouse_double_click(self, e) -> None:
         c = self.canvas
         if e.button() != Qt.MouseButton.LeftButton:
+            return
+        if c._draw_mode:
+            self.handle_mouse_press(e)
             return
         pos = e.position().toPoint()
 
@@ -314,9 +316,13 @@ class CanvasPressReleaseMixin:
 
         if c._draw_mode and c._page_offsets:
             page_idx, _lx, _ly = c._page_and_local(pos.x(), pos.y())
-            c._stroke_page = page_idx
-            c._current_stroke = [(float(pos.x()), float(pos.y()))]
-            c.update()
+            if 0 <= page_idx < len(c._page_offsets):
+                yo, pw, ph = c._page_offsets[page_idx]
+                sx = float(max(0, min(pos.x(), pw)))
+                sy = float(max(yo, min(pos.y(), yo + ph)))
+                c._stroke_page = page_idx
+                c._current_stroke = [(sx, sy)]
+                c.update()
             return
 
         c._drag_start = pos
@@ -369,14 +375,20 @@ class CanvasPressReleaseMixin:
         pos = e.position().toPoint()
 
         if c._draw_mode and c._current_stroke is not None:
-            if len(c._current_stroke) >= 2 and c._stroke_page >= 0:
+            if 0 <= c._stroke_page < len(c._page_offsets):
                 z = c._zoom or 1.0
                 yo = c._page_offsets[c._stroke_page][0]
-                smoothed_screen = smooth_stroke_points(c._current_stroke, iterations=2)
-                pdf_points = [(round(x / z, 2), round((y - yo) / z, 2))
-                              for x, y in smoothed_screen]
-                c._page_idx = c._stroke_page
-                c.stroke_finished.emit(c._stroke_page, pdf_points)
+                if len(c._current_stroke) >= 2:
+                    smoothed_screen = smooth_stroke_points(c._current_stroke, iterations=2)
+                    pdf_points = [(round(x / z, 2), round((y - yo) / z, 2))
+                                  for x, y in smoothed_screen]
+                    c._page_idx = c._stroke_page
+                    c.stroke_finished.emit(c._stroke_page, pdf_points)
+                elif len(c._current_stroke) == 1:
+                    x, y = c._current_stroke[0]
+                    pdf_pt = (round(x / z, 2), round((y - yo) / z, 2))
+                    c._page_idx = c._stroke_page
+                    c.stroke_finished.emit(c._stroke_page, [pdf_pt])
             c._current_stroke = None
             c._stroke_page = -1
             c.update()

@@ -708,10 +708,24 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
 
         elif etype == "draw":
             stroke = [(float(x), float(y)) for x, y in e.get("points", [])]
-            if len(stroke) >= 2:
+            col = e.get("color", (1, 0, 0))
+            col_rgb = tuple(float(x) for x in col[:3]) if isinstance(col, (list, tuple)) and len(col) >= 3 else (1.0, 0.0, 0.0)
+            w = max(1.0, float(e.get("width", 2)))
+            is_dot = len(stroke) == 1 or (
+                len(stroke) == 2
+                and abs(stroke[0][0] - stroke[1][0]) < 1e-3
+                and abs(stroke[0][1] - stroke[1][1]) < 1e-3
+            )
+            if is_dot and stroke:
+                pt = fitz.Point(stroke[0][0], stroke[0][1])
+                shape = pg.new_shape()
+                shape.draw_circle(pt, max(0.5, w / 2.0))
+                shape.finish(color=None, fill=col_rgb, fill_opacity=op)
+                shape.commit(overlay=overlay_flag)
+            elif len(stroke) >= 2:
                 annot = pg.add_ink_annot([stroke])
-                annot.set_colors(stroke=e.get("color", (1, 0, 0)))
-                annot.set_border(width=max(1, int(e.get("width", 2))))
+                annot.set_colors(stroke=col_rgb)
+                annot.set_border(width=max(1, int(round(w))))
                 if op < 0.999:
                     annot.update(opacity=op)
                 else:

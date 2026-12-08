@@ -1,4 +1,3 @@
-
 # app/viewer/annotation_events.py
 """MrCoopersPDF – Mouse, keyboard, and context-menu interaction mixin for presentation AnnotationOverlay."""
 
@@ -345,7 +344,10 @@ class AnnotationEventsMixin(_Base):
             return
 
         if self._current_stroke is not None:
-            if len(self._current_stroke.points) >= 2:
+            if len(self._current_stroke.points) >= 2 or (
+                len(self._current_stroke.points) == 1
+                and self._current_stroke.kind == ToolMode.PEN
+            ):
                 self._push_undo()
                 self._strokes.setdefault(self._current_page, []).append(self._current_stroke)
             self._current_stroke = None

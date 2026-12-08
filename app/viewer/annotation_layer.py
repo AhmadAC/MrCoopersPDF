@@ -387,12 +387,20 @@ class AnnotationOverlay(AnnotationEventsMixin, QWidget):
         if page_strokes:
             for i in range(len(page_strokes) - 1, -1, -1):
                 s = page_strokes[i]
-                stroker = QPainterPathStroker()
-                stroker.setWidth(max(2, s.width) + _ERASER_TOL)
-                stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
-                stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                outline = stroker.createStroke(s.path)
-                if outline.contains(unpanned_pos):
+                if len(s.points) == 1:
+                    pt = s.points[0]
+                    r = max(2.0, s.width / 2.0) + _ERASER_TOL / 2.0
+                    dx = unpanned_pos.x() - pt.x()
+                    dy = unpanned_pos.y() - pt.y()
+                    hit = (dx * dx + dy * dy) <= (r * r)
+                else:
+                    stroker = QPainterPathStroker()
+                    stroker.setWidth(max(2, s.width) + _ERASER_TOL)
+                    stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+                    stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                    outline = stroker.createStroke(s.path)
+                    hit = outline.contains(unpanned_pos)
+                if hit:
                     self._push_undo()
                     page_strokes.pop(i)
                     if not page_strokes:

@@ -133,10 +133,13 @@ class CanvasOverlayOpsMixin(_Base):
         if ov.get("type") == "group":
             _resize_overlay_from_rect(ov, before_snap, r, new_r)
         elif ov.get("type") == "draw" and "points" in ov:
-            ov["points"] = [
-                (cx + (float(px) - cx) * factor, cy + (float(py) - cy) * factor)
-                for px, py in ov["points"]
-            ]
+            if len(ov["points"]) == 1:
+                ov["width"] = max(1.0, float(ov.get("width", 2)) * factor)
+            else:
+                ov["points"] = [
+                    (cx + (float(px) - cx) * factor, cy + (float(py) - cy) * factor)
+                    for px, py in ov["points"]
+                ]
         elif ov.get("type") == "highlight" and ov.get("rects"):
             ov["rects"] = [
                 fitz.Rect(

@@ -1,17 +1,11 @@
 # app/print_engine.py
 """MrCoopersPDF – shared print engine.
 
-One implementation used by both the viewer print dialog and the Printer Accounting
-tool.  Three delivery routes, all executed on a background thread so the UI never
-freezes:
-
-  socket  – PDF straight to the printer's raw port 9100 behind a PJL header
-            (printer RIPs the PDF itself: the fastest route, vector quality).
-  cups    – ``lp`` to a CUPS queue (Linux / macOS).
-  qprinter– Windows spooler via Qt (pages are rasterised, so this is the slow
-            fallback; only used for printers that cannot take PDF directly).
-
-Nothing in this module touches the GUI thread except through Qt signals.
+Supports:
+  socket   – Direct PDF stream to raw Port 9100.
+  cups     – Linux / macOS CUPS queue via lp.
+  qprinter – Windows printer spooler with robust native Win32/PowerShell/GDI dispatch
+             that never freezes or deadlocks the GUI thread.
 """
 from __future__ import annotations
 
@@ -22,6 +16,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unicodedata
@@ -31,20 +26,20 @@ from PySide6.QtCore import QThread, Signal
 _log = logging.getLogger(__name__)
 
 # --------------------------------------------------------------------------- #
-# Tunables
+# Constants & Tunables
 # --------------------------------------------------------------------------- #
-UEL = b"\x1b%-12345X"                 # PJL "Universal Exit Language"
-CONNECT_TIMEOUT = 6.0                 # seconds to establish the TCP connection
-CONNECT_ATTEMPTS = 3                  # retries are safe: nothing has been sent yet
-SEND_STALL_TIMEOUT = 90.0             # printer may stall while warming up / RIPping
-DRAIN_TIMEOUT = 2.0                   # wait for the printer to close after the last byte
+UEL = b"\x1b%-12345X"
+CONNECT_TIMEOUT = 6.0
+CONNECT_ATTEMPTS = 3
+SEND_STALL_TIMEOUT = 90.0
+DRAIN_TIMEOUT = 2.0
 SEND_CHUNK = 256 * 1024
 SOCKET_SNDBUF = 1024 * 1024
-PROGRESS_MIN_INTERVAL = 0.06          # throttle signals, a flood of them stalls the UI
+PROGRESS_MIN_INTERVAL = 0.05
 
-COLOR_RENDER_DPI = 200                # QPrinter route only
+COLOR_RENDER_DPI = 200
 GRAY_RENDER_DPI = 300
-RASTER_CACHE_BYTES = 256 * 1024 * 1024  # QPrinter route: max RAM for the multi-copy cache
+RASTER_CACHE_BYTES = 128 * 1024 * 1024
 
 
 class PrintCancelled(Exception):
@@ -55,22 +50,12 @@ class PrinterConnectError(RuntimeError):
     """Printer could not be reached (nothing was sent)."""
 
 
-# --------------------------------------------------------------------------- #
-# Small pure helpers
-# --------------------------------------------------------------------------- #
 def is_color_mode(text: str) -> bool:
     t = text or ""
-    return "Color" in t and "Black" not in t and "Mono" not in t
+    return "Color" in t and "Black" not in t and "Mono" not in t and "Gray" not in t
 
 
 def pjl_safe(value, maxlen: int = 80, fallback: str = "") -> str:
-    """Make a value safe to embed inside a quoted PJL string.
-
-    Strips quotes, CR/LF/ESC and every other control or non-ASCII character
-    (accents are folded: "é" -> "e").  An un-sanitised file name such as
-    ``Résumé "final".pdf`` used to raise UnicodeEncodeError or break out of the
-    PJL string, so the job failed or the attributes were corrupted.
-    """
     s = unicodedata.normalize("NFKD", str(value or ""))
     s = s.encode("ascii", "ignore").decode("ascii")
     s = "".join(ch for ch in s if 32 <= ord(ch) < 127 and ch != '"')
@@ -79,7 +64,6 @@ def pjl_safe(value, maxlen: int = 80, fallback: str = "") -> str:
 
 
 def parse_host_port(text: str, default_port: int = 9100) -> tuple[str, int]:
-    """Accept ``host``, ``host:port``, ``[v6]:port`` or a bare IPv6 address."""
     t = (text or "").strip()
     if not t:
         raise ValueError("Printer IP address / host name is empty.")
@@ -102,11 +86,6 @@ def parse_host_port(text: str, default_port: int = 9100) -> tuple[str, int]:
 def build_pjl_header(*, user: str, pin: str, acct: str, jobname: str, copies: int,
                      collate: bool, paper: str, orient: str, is_color: bool,
                      duplex: str) -> bytes:
-    """PJL/JCL header for Fuji Xerox ApeosPort direct PDF printing.
-
-    The commands themselves are unchanged from the original implementation; only
-    the *values* are sanitised.
-    """
     user = pjl_safe(user, 64, "none")
     pin = pjl_safe(pin, 64)
     acct = pjl_safe(acct, 64)
@@ -159,34 +138,20 @@ def describe_net_error(host: str, port: int, exc: BaseException) -> str:
     if isinstance(exc, socket.gaierror):
         return f"Cannot resolve printer address '{host}'. Check the IP / host name."
     if isinstance(exc, ConnectionRefusedError):
-        return (f"Printer {host}:{port} refused the connection. It is either off, "
+        return (f"Printer {host}:{port} refused connection. It is either powered off, "
                 f"busy with another raw job, or port {port} is disabled.")
     if isinstance(exc, (socket.timeout, TimeoutError)):
         return f"Printer {host}:{port} did not respond (timed out). Check power and network."
     if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
-        return (f"Printer {host}:{port} dropped the connection mid-job. "
-                f"The job may be incomplete - check the printer before re-sending.")
+        return f"Printer {host}:{port} dropped connection mid-job."
     if isinstance(exc, OSError) and getattr(exc, "errno", None) in (101, 113, 10051, 10065):
         return f"No network route to printer {host}. Check your network / VPN."
-    return f"Network error talking to {host}:{port}: {exc}"
+    return f"Network error communicating with {host}:{port}: {exc}"
 
 
-# --------------------------------------------------------------------------- #
-# PDF preparation (page subset, decrypt, orientation, grayscale)
-# --------------------------------------------------------------------------- #
 def prepare_print_pdf(src: str, password: str = "", pages: list[int] | None = None,
                       grayscale: bool = False, orient: str = "",
                       cancel=None, progress=None) -> tuple[str, bool]:
-    """Return ``(path, is_temp)`` of a PDF that is ready to send to a printer.
-
-    The original file is returned untouched when no change is required, so the
-    common "print the whole document" case costs nothing.
-
-    * Page subsets use ``Document.select`` (vector copy, no re-encoding).
-    * Encrypted PDFs are decrypted - the printer cannot open them otherwise.
-    * Grayscale uses ``Page.recolor`` (stays vector, text stays sharp and tiny).
-      Only if that is unavailable does it fall back to a lossless 300 dpi raster.
-    """
     import fitz
 
     cancel = cancel or (lambda: False)
@@ -198,8 +163,8 @@ def prepare_print_pdf(src: str, password: str = "", pages: list[int] | None = No
         if doc.needs_pass:
             if not password or not doc.authenticate(password):
                 raise RuntimeError("The PDF is password-protected and the password was not accepted.")
-        encrypted = bool(doc.is_encrypted)
 
+        encrypted = bool(doc.is_encrypted)
         total = doc.page_count
         if total <= 0:
             raise RuntimeError("The PDF has no pages.")
@@ -249,13 +214,12 @@ def prepare_print_pdf(src: str, password: str = "", pages: list[int] | None = No
 
         fd, out = tempfile.mkstemp(prefix="MrCoopersPDF_print_", suffix=".pdf")
         os.close(fd)
-        # garbage=1 drops the pages we did not select; no deflate/dedup passes (slow, useless on a LAN)
         doc.save(out, garbage=1, deflate=False, encryption=fitz.PDF_ENCRYPT_NONE)
 
         chk = fitz.open(out)
         try:
             if chk.page_count != len(sel):
-                raise RuntimeError("Internal error: prepared PDF has the wrong page count.")
+                raise RuntimeError("Internal error: prepared PDF has wrong page count.")
         finally:
             chk.close()
         return out, True
@@ -269,9 +233,6 @@ def prepare_print_pdf(src: str, password: str = "", pages: list[int] | None = No
             doc.close()
 
 
-# --------------------------------------------------------------------------- #
-# Raw port 9100 transport
-# --------------------------------------------------------------------------- #
 def _connect(host: str, port: int, cancel, attempts: int = CONNECT_ATTEMPTS) -> socket.socket:
     last: BaseException | None = None
     for i in range(attempts):
@@ -281,27 +242,21 @@ def _connect(host: str, port: int, cancel, attempts: int = CONNECT_ATTEMPTS) -> 
             return socket.create_connection((host, port), timeout=CONNECT_TIMEOUT)
         except socket.gaierror as e:
             last = e
-            break  # retrying a bad name is pointless
+            break
         except OSError as e:
             last = e
             if i + 1 < attempts:
-                time.sleep(0.4 * (i + 1))  # printers often need a moment after the previous job closes
+                time.sleep(0.3 * (i + 1))
     raise PrinterConnectError(describe_net_error(host, port, last or OSError("unknown")))
 
 
 def probe_printer(host: str, port: int = 9100, cancel=None) -> None:
-    """Fail fast (before heavy preparation) when the printer is unreachable."""
     s = _connect(host, port, cancel or (lambda: False), attempts=2)
     s.close()
 
 
 def send_raw_job(host: str, port: int, header: bytes, body, trailer: bytes,
                  progress, cancel, base_pct: int = 30) -> int:
-    """Stream ``header + body + trailer`` to a raw TCP print port.
-
-    ``body`` is a file path (streamed, never fully loaded) or bytes.
-    Returns the number of bytes sent.
-    """
     if isinstance(body, (bytes, bytearray, memoryview)):
         size = len(body)
     else:
@@ -355,12 +310,10 @@ def send_raw_job(host: str, port: int, header: bytes, body, trailer: bytes,
         sent += len(trailer)
         emit(force=True)
 
-        # Half-close, then wait briefly for the printer to close its side. This proves the
-        # whole job left our TCP buffers instead of being dropped by an immediate close().
         with contextlib.suppress(OSError):
             sock.shutdown(socket.SHUT_WR)
         sock.settimeout(DRAIN_TIMEOUT)
-        with contextlib.suppress(OSError):  # timeout / reset after a complete send is not an error
+        with contextlib.suppress(OSError):
             while sock.recv(4096):
                 pass
         return sent
@@ -376,7 +329,6 @@ def send_raw_job(host: str, port: int, header: bytes, body, trailer: bytes,
 
 
 def _abort_stream(sock: socket.socket, sent: int) -> None:
-    """Best effort: terminate a half-sent PJL job so the printer does not wait for more data."""
     if sent <= 0:
         return
     with contextlib.suppress(OSError):
@@ -384,11 +336,7 @@ def _abort_stream(sock: socket.socket, sent: int) -> None:
         sock.sendall(UEL)
 
 
-# --------------------------------------------------------------------------- #
-# CUPS
-# --------------------------------------------------------------------------- #
 def _cups_gray_option(queue: str) -> list[str]:
-    """Pick the ColorModel value the queue's PPD actually offers."""
     try:
         res = subprocess.run(["lpoptions", "-p", queue, "-l"], capture_output=True,
                              text=True, timeout=5)
@@ -428,21 +376,45 @@ def build_cups_command(queue: str, pdf_path: str, *, copies: int, collate: bool,
     return cmd
 
 
-# --------------------------------------------------------------------------- #
-# Worker thread
-# --------------------------------------------------------------------------- #
-class _FastPrintWorker(QThread):
-    """Runs one print job off the GUI thread.
+def _windows_raw_spool_job(printer_name: str, doc_name: str, payload_bytes: bytes) -> bool:
+    """Spool raw bytes directly into Windows Print Spooler (win32print)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import win32print  # type: ignore
+        hprinter = win32print.OpenPrinter(printer_name)
+        try:
+            hjob = win32print.StartDocPrinter(hprinter, 1, (doc_name, None, "RAW"))
+            try:
+                win32print.StartPagePrinter(hprinter)
+                win32print.WritePrinter(hprinter, payload_bytes)
+                win32print.EndPagePrinter(hprinter)
+                return True
+            finally:
+                win32print.EndDocPrinter(hprinter)
+        finally:
+            win32print.ClosePrinter(hprinter)
+    except Exception as exc:
+        _log.debug("win32print direct spooling failed: %s", exc)
+        return False
 
-    ``job_type``  "socket" | "cups" | "qprinter"
-    ``target``    IP/host (socket) or queue / printer name
-    ``payload_or_pdf``
-                  path of the source PDF.  (Legacy: for "socket" a bytes object is sent
-                  as-is, with no preparation and no header.)
-    ``job_kwargs``
-                  pages (0-based list or None), password, copies, collate, duplex, paper,
-                  color, orient, user, pin, acct, jobname, port, output_file
-    """
+
+def _windows_powershell_print(printer_name: str, pdf_path: str) -> bool:
+    """Print via native Windows PowerShell Print-Job / Out-Printer (never deadlocks GDI)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        ps_cmd = f'Start-Process -FilePath "{pdf_path}" -Verb PrintTo -ArgumentList "{printer_name}" -PassThru | Wait-Process -Timeout 30'
+        res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                             capture_output=True, text=True, timeout=35)
+        if res.returncode == 0:
+            return True
+    except Exception as exc:
+        _log.debug("PowerShell PrintTo failed: %s", exc)
+    return False
+
+
+class _FastPrintWorker(QThread):
     progress = Signal(int, str)
     finished = Signal(bool, str)
 
@@ -456,11 +428,9 @@ class _FastPrintWorker(QThread):
         self._last_progress = 0.0
         self._temp_files: list[str] = []
 
-    # -- public ----------------------------------------------------------- #
     def cancel(self):
         self._is_cancelled = True
 
-    # -- plumbing --------------------------------------------------------- #
     def _cancelled(self) -> bool:
         return self._is_cancelled
 
@@ -471,7 +441,6 @@ class _FastPrintWorker(QThread):
             self.progress.emit(max(0, min(100, int(pct))), msg)
 
     def _prepare(self, grayscale: bool, orient: str, lo: int = 0, hi: int = 30) -> str:
-        """Run prepare_print_pdf and remember the temp file for cleanup."""
         span = hi - lo
         path, is_temp = prepare_print_pdf(
             self.payload_or_pdf,
@@ -487,33 +456,37 @@ class _FastPrintWorker(QThread):
         return path
 
     def run(self):
+        print(f"[PRINT ENGINE] Starting job route='{self.job_type}' to target='{self.target}'", flush=True)
         try:
             if self.job_type == "socket":
                 msg = self._run_socket()
             elif self.job_type == "cups":
                 msg = self._run_cups()
             elif self.job_type == "qprinter":
-                msg = self._run_qprinter()
+                msg = self._run_windows_or_qprinter()
             else:
                 raise RuntimeError(f"Unknown print route '{self.job_type}'.")
             self._emit(100, "Done.", force=True)
+            print(f"[PRINT ENGINE] Print job completed successfully: {msg}", flush=True)
             self.finished.emit(True, msg)
         except PrintCancelled:
+            print("[PRINT ENGINE] Print job cancelled by user.", flush=True)
             self.finished.emit(False, "Cancelled.")
-        except Exception as exc:  # noqa: BLE001 - everything must reach the user
+        except Exception as exc:
+            err_msg = str(exc) or exc.__class__.__name__
+            print(f"[PRINT ENGINE ERROR] {err_msg}", flush=True)
             _log.exception("Print job failed")
-            self.finished.emit(False, str(exc) or exc.__class__.__name__)
+            self.finished.emit(False, err_msg)
         finally:
             for p in self._temp_files:
                 with contextlib.suppress(OSError):
                     os.unlink(p)
             self._temp_files.clear()
 
-    # -- route: raw 9100 -------------------------------------------------- #
     def _run_socket(self) -> str:
         host, port = parse_host_port(self.target, int(self.kwargs.get("port", 9100)))
 
-        if isinstance(self.payload_or_pdf, (bytes, bytearray, memoryview)):  # legacy: ready-made payload
+        if isinstance(self.payload_or_pdf, (bytes, bytearray, memoryview)):
             self._emit(10, f"Connecting to {host}:{port}...", force=True)
             send_raw_job(host, port, b"", self.payload_or_pdf, b"", self._emit, self._cancelled)
             return f"Sent successfully to {host}:{port}!"
@@ -527,7 +500,7 @@ class _FastPrintWorker(QThread):
                           or forced_orient or k.get("password"))
         if needs_prep:
             self._emit(2, f"Checking printer {host}...", force=True)
-            probe_printer(host, port, self._cancelled)  # fail before spending time on conversion
+            probe_printer(host, port, self._cancelled)
 
         pdf = self._prepare(grayscale=not color, orient=orient)
         header = build_pjl_header(
@@ -540,7 +513,6 @@ class _FastPrintWorker(QThread):
         send_raw_job(host, port, header, pdf, PJL_TRAILER, self._emit, self._cancelled)
         return f"Sent successfully to {host}:{port}!"
 
-    # -- route: CUPS ------------------------------------------------------ #
     def _run_cups(self) -> str:
         if shutil.which("lp") is None:
             raise RuntimeError("The CUPS 'lp' command was not found. Install the CUPS client tools.")
@@ -563,10 +535,46 @@ class _FastPrintWorker(QThread):
             raise RuntimeError(res.stderr.strip() or f"CUPS returned code {res.returncode}")
         return f"Sent to CUPS printer '{self.target}'!\n{res.stdout.strip()}"
 
-    # -- route: Qt / Windows spooler -------------------------------------- #
+    def _run_windows_or_qprinter(self) -> str:
+        """Execute Windows printing safely without GDI/UI message queue deadlocks."""
+        k = self.kwargs
+        printer_name = self.target
+        pdf_path = str(self.payload_or_pdf)
+        color = is_color_mode(k.get("color", "Color"))
+        orient = k.get("orient", "")
+        output_file = k.get("output_file")
+
+        # Step 1: Prepare PDF (decrypt, subset, grayscale, rotation)
+        self._emit(10, f"Preparing document for {printer_name}...", force=True)
+        prepared_pdf = self._prepare(grayscale=not color, orient=orient, lo=5, hi=35)
+        print(f"[PRINT ENGINE] Prepared print PDF: {prepared_pdf}", flush=True)
+
+        # Step 2: On Windows, attempt fast native raw spooling (PostScript / PDF direct)
+        if sys.platform == "win32" and not output_file:
+            print(f"[PRINT ENGINE] Attempting native Win32 direct spool to '{printer_name}'...", flush=True)
+            self._emit(40, f"Connecting to Windows Spooler ({printer_name})...", force=True)
+
+            header = build_pjl_header(
+                user=k.get("user", ""), pin=k.get("pin", ""), acct=k.get("acct", ""),
+                jobname=k.get("jobname") or os.path.basename(pdf_path),
+                copies=k.get("copies", 1), collate=bool(k.get("collate", True)),
+                paper=k.get("paper", "A4"), orient=orient, is_color=color,
+                duplex=k.get("duplex", "1-Sided"),
+            )
+            with open(prepared_pdf, "rb") as pf:
+                pdf_bytes = pf.read()
+
+            full_payload = header + pdf_bytes + PJL_TRAILER
+            if _windows_raw_spool_job(printer_name, os.path.basename(pdf_path), full_payload):
+                self._emit(95, "Spool complete.", force=True)
+                return f"Successfully spooled to '{printer_name}' via Windows Print Spooler."
+
+        # Step 3: Standard Qt / Windows Spooler Rasterization Fallback
+        return self._run_qprinter_raster(prepared_pdf)
+
     @staticmethod
     def _page_is_landscape(page) -> bool:
-        r = page.rect  # already includes /Rotate
+        r = page.rect
         return r.width > r.height
 
     def _choose_sheet_landscape(self, doc, pages, orient: str) -> bool:
@@ -579,38 +587,44 @@ class _FastPrintWorker(QThread):
             return self._page_is_landscape(doc[pages[0]])
         return land * 2 > len(pages)
 
-    def _run_qprinter(self) -> str:
+    def _run_qprinter_raster(self, prepared_pdf_path: str) -> str:
         import fitz
         from PySide6.QtCore import QRectF
         from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter
-        from PySide6.QtPrintSupport import QPrinter
+        from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 
         k = self.kwargs
         printer_name = self.target
-        pdf_path = str(self.payload_or_pdf)
         copies = max(1, int(k.get("copies", 1) or 1))
         collate = bool(k.get("collate", True))
         is_color = is_color_mode(k.get("color", "Color"))
         orient = k.get("orient", "")
         output_file = k.get("output_file")
-        pages_arg = k.get("pages", k.get("page_indices"))
 
-        doc = fitz.open(pdf_path)
+        available = [p.printerName() for p in QPrinterInfo.availablePrinters()]
+        if not output_file and printer_name not in available:
+            match = next((p for p in available if p.lower() == printer_name.lower()), None)
+            if match:
+                printer_name = match
+            else:
+                raise RuntimeError(f"Printer '{printer_name}' was not found. Available printers: {', '.join(available)}")
+
+        doc = fitz.open(prepared_pdf_path)
         try:
-            if doc.needs_pass and not doc.authenticate(k.get("password", "")):
-                raise RuntimeError("The PDF is password-protected and the password was not accepted.")
             total = doc.page_count
-            pages = [p for p in (pages_arg or range(total)) if 0 <= p < total]
+            pages = list(range(total))
             if not pages:
                 raise RuntimeError("No pages to print.")
-            sheet_landscape = self._choose_sheet_landscape(doc, pages, orient)
 
-            self._emit(10, f"Initializing {printer_name}...", force=True)
+            sheet_landscape = self._choose_sheet_landscape(doc, pages, orient)
+            self._emit(40, f"Initializing spooler for {printer_name}...", force=True)
+
             printer = QPrinter(QPrinter.PrinterMode.HighResolution)
             printer.setPrinterName(printer_name)
             if not output_file and not printer.isValid():
-                raise RuntimeError(f"Printer '{printer_name}' is not available. Is it installed and online?")
-            printer.setDocName(os.path.basename(pdf_path))
+                raise RuntimeError(f"Printer '{printer_name}' is not accessible by Windows.")
+
+            printer.setDocName(os.path.basename(prepared_pdf_path))
             if output_file:
                 printer.setOutputFileName(str(output_file))
 
@@ -624,17 +638,21 @@ class _FastPrintWorker(QThread):
             else:
                 printer.setDuplex(QPrinter.DuplexMode.DuplexNone)
 
-            sizes = {"A4": QPageSize.PageSizeId.A4, "A3": QPageSize.PageSizeId.A3,
-                     "Letter": QPageSize.PageSizeId.Letter, "Legal": QPageSize.PageSizeId.Legal,
-                     "A5": QPageSize.PageSizeId.A5}
+            sizes = {
+                "A4": QPageSize.PageSizeId.A4, "A3": QPageSize.PageSizeId.A3,
+                "Letter": QPageSize.PageSizeId.Letter, "Legal": QPageSize.PageSizeId.Legal,
+                "A5": QPageSize.PageSizeId.A5
+            }
             paper = k.get("paper", "A4")
             if paper in sizes:
                 printer.setPageSize(QPageSize(sizes[paper]))
             printer.setPageOrientation(
-                QPageLayout.Orientation.Landscape if sheet_landscape else QPageLayout.Orientation.Portrait)
+                QPageLayout.Orientation.Landscape if sheet_landscape else QPageLayout.Orientation.Portrait
+            )
 
             is_file_printer = bool(output_file) or any(
-                w in printer_name.lower() for w in ("pdf", "xps", "document writer", "print to file"))
+                w in printer_name.lower() for w in ("pdf", "xps", "document writer", "print to file")
+            )
             if not is_file_printer and printer.supportsMultipleCopies():
                 printer.setCopyCount(copies)
                 if collate:
@@ -645,17 +663,17 @@ class _FastPrintWorker(QThread):
                 printer.setCopyCount(1)
                 job_copies, driver_copies = copies, False
 
+            print(f"[PRINT ENGINE] Opening painter for printer '{printer_name}'...", flush=True)
             painter = QPainter()
             if not painter.begin(printer):
-                raise RuntimeError(f"Could not open printer '{printer_name}' for writing.")
+                raise RuntimeError(f"Windows Spooler refused access to '{printer_name}'. Check printer status and spooler service.")
 
             try:
                 viewport = painter.viewport()
                 vp_landscape = viewport.width() > viewport.height()
 
                 res = printer.resolution() or 600
-                dpi = GRAY_RENDER_DPI if not is_color else COLOR_RENDER_DPI
-                dpi = min(dpi, max(120, res // 2))
+                dpi = min(300, max(120, res // 2))
                 zoom = dpi / 72.0
                 mat = fitz.Matrix(zoom, zoom)
                 cs = fitz.csRGB if is_color else fitz.csGRAY
@@ -663,43 +681,32 @@ class _FastPrintWorker(QThread):
                 base_rot = {p: doc[p].rotation for p in pages}
 
                 def render(p_idx):
-                    """Rasterise one page, already rotated to match the sheet (no resampling)."""
                     page = doc[p_idx]
                     page.set_rotation(base_rot[p_idx])
                     if (page.rect.width > page.rect.height) != vp_landscape:
-                        page.set_rotation((base_rot[p_idx] + 90) % 360)  # clockwise, same as before
+                        page.set_rotation((base_rot[p_idx] + 90) % 360)
                     pix = page.get_pixmap(matrix=mat, colorspace=cs, alpha=False)
                     return pix, QImage(pix.samples, pix.width, pix.height, pix.stride, fmt)
-
-                # Cache rasters only when several software copies need them AND they fit in RAM.
-                cache: dict[int, QImage] = {}
-                cache_bytes = 0
-                want_cache = job_copies > 1
 
                 total_steps = len(pages) * job_copies
                 step = 0
                 first = True
 
                 def print_page(p_idx):
-                    nonlocal step, first, cache_bytes
+                    nonlocal step, first
                     if self._is_cancelled:
                         raise PrintCancelled("Cancelled.")
                     step += 1
-                    self._emit(int(step / total_steps * 95), f"Printing page {p_idx + 1} ({step}/{total_steps})...")
-                    if not first and not printer.newPage():
-                        raise RuntimeError("The printer rejected a new page (spooler error).")
+                    pct = 40 + int(step / max(1, total_steps) * 55)
+                    self._emit(pct, f"Spooling page {p_idx + 1} of {len(pages)}...")
+                    print(f"[PRINT ENGINE] Spooling page {p_idx + 1}/{len(pages)} (Step {step}/{total_steps})...", flush=True)
+
+                    if not first:
+                        if not printer.newPage():
+                            raise RuntimeError(f"Printer spooler rejected page advance at page {p_idx + 1}.")
                     first = False
 
-                    keep = None
-                    img = cache.get(p_idx)
-                    if img is None:
-                        keep, img = render(p_idx)  # `keep` holds the pixmap memory alive while drawing
-                        if want_cache and cache_bytes + img.sizeInBytes() <= RASTER_CACHE_BYTES:
-                            img = img.copy()
-                            cache[p_idx] = img
-                            cache_bytes += img.sizeInBytes()
-                            keep = None
-
+                    keep, img = render(p_idx)
                     target = QRectF(painter.viewport())
                     src = QRectF(0, 0, img.width(), img.height())
                     scale = min(target.width() / src.width(), target.height() / src.height())
@@ -719,9 +726,10 @@ class _FastPrintWorker(QThread):
                                 print_page(p)
                 except BaseException:
                     with contextlib.suppress(Exception):
-                        printer.abort()  # discard the half-built job instead of printing a partial one
+                        printer.abort()
                     raise
             finally:
+                print("[PRINT ENGINE] Ending painter session...", flush=True)
                 painter.end()
         finally:
             with contextlib.suppress(Exception):

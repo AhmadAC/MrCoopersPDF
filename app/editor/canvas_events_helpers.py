@@ -220,6 +220,9 @@ def _resize_overlay_from_rect(ov: dict, before_snap: dict, orig_r: fitz.Rect, ne
             )
             for px, py in before_snap["points"]
         ]
+        if len(before_snap["points"]) == 1:
+            base_w = float(before_snap.get("width", 2.0))
+            ov["width"] = max(1.0, base_w * ((sx + sy) * 0.5))
     elif ov.get("type") in ("check", "cross"):
         base_w = float(before_snap.get("width", 2.2))
         ov["width"] = max(1.5, base_w * ((scale_w + scale_h) * 0.5))

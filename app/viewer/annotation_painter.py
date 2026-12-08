@@ -31,19 +31,33 @@ class AnnotationPainter:
             p.translate(float(parent._pan_x), float(parent._pan_y))
 
         for s in overlay._strokes.get(overlay._current_page, ()):
-            pen = QPen(s.color, s.width)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen)
-            p.drawPath(s.path)
+            if len(s.points) == 1:
+                radius = max(1.0, float(s.width) / 2.0)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(s.color)
+                p.drawEllipse(QPointF(s.points[0]), radius, radius)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+            else:
+                pen = QPen(s.color, s.width)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                p.setPen(pen)
+                p.drawPath(s.path)
 
         if overlay._current_stroke is not None and len(overlay._current_stroke.points) >= 1:
             s = overlay._current_stroke
-            pen = QPen(s.color, s.width)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen)
-            p.drawPath(s.path)
+            if len(s.points) == 1:
+                radius = max(1.0, float(s.width) / 2.0)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(s.color)
+                p.drawEllipse(QPointF(s.points[0]), radius, radius)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+            else:
+                pen = QPen(s.color, s.width)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                p.setPen(pen)
+                p.drawPath(s.path)
 
         for box in overlay._text_boxes.get(overlay._current_page, []):
             is_active = (box is overlay._active_box)

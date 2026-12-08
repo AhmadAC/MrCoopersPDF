@@ -79,9 +79,7 @@ class PresentationBurnMixin(_Base):
                         or abs(py - clean_pts[-1][1]) > 0.05
                     ):
                         clean_pts.append((round(px, 2), round(py, 2)))
-                if len(clean_pts) == 1:
-                    clean_pts.append((round(clean_pts[0][0] + 0.5, 2), clean_pts[0][1]))
-                if len(clean_pts) >= 2:
+                if len(clean_pts) >= 1:
                     col = (
                         float(stroke.color.redF()),
                         float(stroke.color.greenF()),
@@ -89,6 +87,8 @@ class PresentationBurnMixin(_Base):
                     )
                     w_pdf = max(1, int(round(stroke.width * scale_x)))
                     if stroke.kind == ToolMode.HIGHLIGHTER:
+                        if len(clean_pts) < 2:
+                            continue
                         xs = [p[0] for p in clean_pts]
                         ys = [p[1] for p in clean_pts]
                         half_w = max(4.0, (stroke.width * scale_x) / 2.0)
@@ -227,8 +227,25 @@ class PresentationBurnMixin(_Base):
                     if not clean_pts or abs(pt.x - clean_pts[-1].x) > 1e-3 or abs(pt.y - clean_pts[-1].y) > 1e-3:
                         clean_pts.append(pt)
                 if len(clean_pts) == 1:
-                    clean_pts.append(fitz.Point(clean_pts[0].x + 0.5, clean_pts[0].y))
-                if len(clean_pts) >= 2:
+                    col = (
+                        float(stroke.color.redF()),
+                        float(stroke.color.greenF()),
+                        float(stroke.color.blueF()),
+                    )
+                    stroke_w = max(0.75, float(stroke.width) * scale_x)
+                    try:
+                        shape = page.new_shape()
+                        shape.draw_circle(clean_pts[0], max(0.5, stroke_w / 2.0))
+                        shape.finish(
+                            color=None,
+                            fill=col,
+                            fill_opacity=0.35 if stroke.kind == ToolMode.HIGHLIGHTER else 1.0,
+                        )
+                        shape.commit()
+                        any_modified = True
+                    except Exception as e:
+                        _log.warning("Failed to burn dot stroke: %s", e)
+                elif len(clean_pts) >= 2:
                     col = (
                         float(stroke.color.redF()),
                         float(stroke.color.greenF()),

@@ -654,35 +654,46 @@ def _paint_overlay_body(
 
     elif etype == "draw":
         pts = e.get("points", [])
-        if len(pts) >= 2:
+        if len(pts) >= 1:
             if not skip_body_for_z_back:
                 p.save()
                 p.setOpacity(op)
                 col = e.get("color", (1, 0, 0))
-                w = max(1, int(e.get("width", 2)))
-                pen = QPen(QColor(int(col[0]*255), int(col[1]*255), int(col[2]*255)),
-                           max(1, int(w * z)))
-                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                p.setPen(pen)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-
-                path = QPainterPath()
-                p0 = (pts[0][0] * z, yo + pts[0][1] * z)
-                path.moveTo(p0[0], p0[1])
-                if len(pts) == 2:
-                    p1 = (pts[1][0] * z, yo + pts[1][1] * z)
-                    path.lineTo(p1[0], p1[1])
+                w = max(1.0, float(e.get("width", 2)))
+                qcol = QColor(int(col[0]*255), int(col[1]*255), int(col[2]*255))
+                is_dot = len(pts) == 1 or (
+                    len(pts) == 2
+                    and abs(pts[0][0] - pts[1][0]) < 1e-3
+                    and abs(pts[0][1] - pts[1][1]) < 1e-3
+                )
+                if is_dot:
+                    radius = max(0.5, (w * z) / 2.0)
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(qcol)
+                    p.drawEllipse(QPointF(pts[0][0] * z, yo + pts[0][1] * z), radius, radius)
                 else:
-                    for i in range(1, len(pts) - 1):
-                        cur = (pts[i][0] * z, yo + pts[i][1] * z)
-                        nxt = (pts[i + 1][0] * z, yo + pts[i + 1][1] * z)
-                        mid_x = (cur[0] + nxt[0]) / 2.0
-                        mid_y = (cur[1] + nxt[1]) / 2.0
-                        path.quadTo(cur[0], cur[1], mid_x, mid_y)
-                    p_last = (pts[-1][0] * z, yo + pts[-1][1] * z)
-                    path.lineTo(p_last[0], p_last[1])
-                p.drawPath(path)
+                    pen = QPen(qcol, max(1, int(round(w * z))))
+                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                    p.setPen(pen)
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+
+                    path = QPainterPath()
+                    p0 = (pts[0][0] * z, yo + pts[0][1] * z)
+                    path.moveTo(p0[0], p0[1])
+                    if len(pts) == 2:
+                        p1 = (pts[1][0] * z, yo + pts[1][1] * z)
+                        path.lineTo(p1[0], p1[1])
+                    else:
+                        for i in range(1, len(pts) - 1):
+                            cur = (pts[i][0] * z, yo + pts[i][1] * z)
+                            nxt = (pts[i + 1][0] * z, yo + pts[i + 1][1] * z)
+                            mid_x = (cur[0] + nxt[0]) / 2.0
+                            mid_y = (cur[1] + nxt[1]) / 2.0
+                            path.quadTo(cur[0], cur[1], mid_x, mid_y)
+                        p_last = (pts[-1][0] * z, yo + pts[-1][1] * z)
+                        path.lineTo(p_last[0], p_last[1])
+                    p.drawPath(path)
                 p.restore()
 
             if is_selected:
@@ -812,28 +823,34 @@ class CanvasPainter:
             p.drawRect(QRect(sx0 - 2, sy0 - 2, sw + 4, sh + 4))
             p.restore()
 
-        # 5. Interactive smoothed freehand stroke preview
-        if canvas._draw_mode and canvas._current_stroke and len(canvas._current_stroke) >= 2:
+        # 5. Interactive smoothed freehand stroke preview (including single-click dot)
+        if canvas._draw_mode and canvas._current_stroke and len(canvas._current_stroke) >= 1:
             col = canvas._draw_color
-            pen = QPen(QColor(int(col[0]*255), int(col[1]*255), int(col[2]*255)),
-                       max(1, int(canvas._draw_width * canvas._zoom)))
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-
+            qcol = QColor(int(col[0]*255), int(col[1]*255), int(col[2]*255))
             pts = canvas._current_stroke
-            path = QPainterPath()
-            path.moveTo(pts[0][0], pts[0][1])
-            if len(pts) == 2:
-                path.lineTo(pts[1][0], pts[1][1])
+            if len(pts) == 1:
+                radius = max(0.5, (float(canvas._draw_width) * float(canvas._zoom or 1.0)) / 2.0)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(qcol)
+                p.drawEllipse(QPointF(pts[0][0], pts[0][1]), radius, radius)
             else:
-                for i in range(1, len(pts) - 1):
-                    mid_x = (pts[i][0] + pts[i + 1][0]) / 2.0
-                    mid_y = (pts[i][1] + pts[i + 1][1]) / 2.0
-                    path.quadTo(pts[i][0], pts[i][1], mid_x, mid_y)
-                path.lineTo(pts[-1][0], pts[-1][1])
-            p.drawPath(path)
+                pen = QPen(qcol, max(1, int(canvas._draw_width * canvas._zoom)))
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                p.setPen(pen)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+
+                path = QPainterPath()
+                path.moveTo(pts[0][0], pts[0][1])
+                if len(pts) == 2:
+                    path.lineTo(pts[1][0], pts[1][1])
+                else:
+                    for i in range(1, len(pts) - 1):
+                        mid_x = (pts[i][0] + pts[i + 1][0]) / 2.0
+                        mid_y = (pts[i][1] + pts[i + 1][1]) / 2.0
+                        path.quadTo(pts[i][0], pts[i][1], mid_x, mid_y)
+                    path.lineTo(pts[-1][0], pts[-1][1])
+                p.drawPath(path)
 
         # 5b. Draw-tool cursor: a circle with the exact brush diameter (width x zoom) in the brush color
         cur_pos = getattr(canvas, "_draw_cursor_pos", None)

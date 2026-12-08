@@ -31,14 +31,12 @@ except Exception:
 
 _log = logging.getLogger(__name__)
 
-# Workers that were still blocked in a network call when their dialog closed.
 _ORPHAN_WORKERS: list = []
-
 PW_FILE = os.path.join(os.path.dirname(__file__), "pw.json")
 
 
 class _PdfPrintDialog(QDialog):
-    # Type hints to satisfy Pylance for attributes dynamically added by setup_print_dialog_ui
+    # Type hints for UI elements
     preview_scroll: QScrollArea
     lbl_preview_img: QLabel
     btn_first_page: QPushButton
@@ -71,7 +69,6 @@ class _PdfPrintDialog(QDialog):
     btn_cancel: QPushButton
     btn_print: QPushButton
     
-    # State attributes
     acct_user: str
     acct_pin: str
     acct_id: str
@@ -139,7 +136,6 @@ class _PdfPrintDialog(QDialog):
             self.total_pages = 1
 
     def _load_accounting_history(self):
-        # Empty fallbacks in case no JSON files exist
         self.acct_user = ""
         self.acct_pin = ""
         self.acct_id = ""
@@ -151,7 +147,6 @@ class _PdfPrintDialog(QDialog):
         self.saved_copies = 1
         self.saved_collate = True
 
-        # 1. Load credentials from pw.json next to the script
         if os.path.isfile(PW_FILE):
             try:
                 with open(PW_FILE, "r", encoding="utf-8") as f:
@@ -163,7 +158,6 @@ class _PdfPrintDialog(QDialog):
             except Exception as e:
                 _log.warning("Could not load credentials from pw.json: %s", e)
 
-        # 2. Layer printer history if present
         h_file = _find_accounting_history_file()
         if h_file and os.path.isfile(h_file):
             try:
@@ -188,7 +182,6 @@ class _PdfPrintDialog(QDialog):
         acct_id = self.edit_acct_id.text().strip()
         ip = self.edit_ip.text().strip()
 
-        # Update pw.json next to the script
         pw_data = {
             "user_id": user,
             "passcode": pin,
@@ -201,7 +194,6 @@ class _PdfPrintDialog(QDialog):
         except Exception as e:
             _log.warning("Could not save to pw.json: %s", e)
 
-        # Update global printer history
         h_file = _find_accounting_history_file()
         if not h_file:
             home_history = os.path.expanduser("~/.fuji_printer_history.json")
@@ -230,9 +222,15 @@ class _PdfPrintDialog(QDialog):
         self.cmb_printer.addItem("Direct Network Printer (Port 9100)", "socket")
 
         printers = QPrinterInfo.availablePrinters()
+        default_printer = QPrinterInfo.defaultPrinterName()
+        default_index = -1
+
         for p in printers:
             p_name = p.printerName()
-            self.cmb_printer.addItem(p_name, ("cups" if _is_linux() else "qprinter", p_name))
+            route_kind = "cups" if _is_linux() else "qprinter"
+            self.cmb_printer.addItem(p_name, (route_kind, p_name))
+            if default_printer and p_name == default_printer:
+                default_index = self.cmb_printer.count() - 1
 
         if _is_linux():
             try:
@@ -248,14 +246,18 @@ class _PdfPrintDialog(QDialog):
             idx = self.cmb_printer.findText(self.saved_printer)
             if idx >= 0:
                 self.cmb_printer.setCurrentIndex(idx)
+        elif default_index >= 0:
+            self.cmb_printer.setCurrentIndex(default_index)
 
     def _on_printer_changed(self, idx: int):
         data = self.cmb_printer.itemData(idx)
         is_direct_socket = (data == "socket")
         if is_direct_socket:
             self.btn_print.setText("Print")
+            self.lbl_direct_socket_hint.setText("Direct raw Port 9100 transmission (Fuji Xerox / HP / Lexmark).")
         else:
             self.btn_print.setText("Send Print Job")
+            self.lbl_direct_socket_hint.setText("Sending via standard OS driver spooler.")
 
     def _test_printer_ip(self):
         try:
@@ -321,7 +323,7 @@ class _PdfPrintDialog(QDialog):
         try:
             if fitz is None:
                 raise ImportError("PyMuPDF (fitz) is not available.")
-                
+
             doc = fitz.open(self.doc_path)
             if self.password and doc.needs_pass:
                 doc.authenticate(self.password)
@@ -428,17 +430,12 @@ class _PdfPrintDialog(QDialog):
 
     @classmethod
     def _is_file_printer(cls, printer_name: str) -> bool:
-        """True for 'print to file' drivers (they need a save-as dialog).
-
-        The old test was ``"pdf" in name`` which also matched real devices whose queue name
-        merely contains "PDF" (e.g. 'ApeosPort PDF Direct') and popped a save dialog for them.
-        """
         name = (printer_name or "").lower()
         return any(k in name for k in cls._VIRTUAL_PRINTERS) or name.strip() in ("pdf", "xps")
 
     def _start_print_job(self):
         if self.worker is not None and self.worker.isRunning():
-            return  # double-click on Print: never queue the same job twice
+            return
 
         try:
             pages = self._resolve_target_pages()
@@ -461,7 +458,6 @@ class _PdfPrintDialog(QDialog):
 
         self._save_accounting_history()
 
-        # None = whole document: the engine then sends the original file untouched (fastest path)
         subset = None if (self.rad_all.isChecked() or pages == list(range(self.total_pages))) else pages
 
         job = {
@@ -517,36 +513,34 @@ class _PdfPrintDialog(QDialog):
                 self.prog_bar.setVisible(False)
                 self.worker = None
                 if success:
+                    print(f"[PRINT DIALOG] Print succeeded: {msg}", flush=True)
                     self.accept()
                 elif not msg.startswith("Cancelled"):
-                    self.lbl_status.setText("")
+                    self.lbl_status.setText("Failed")
+                    print(f"[PRINT DIALOG ERROR] Print job terminated with error: {msg}", flush=True)
                     QMessageBox.critical(self, "Print Error", msg)
             except RuntimeError:
-                pass  # dialog already destroyed (job outlived it)
+                pass
 
         worker.progress.connect(on_prog)
         worker.finished.connect(on_done)
         worker.start()
 
     def _stop_worker(self, wait_ms: int = 4000):
-        """Cancel a running job and wait for the thread so it is never destroyed while running."""
         w = self.worker
         if w is None or not w.isRunning():
             return
         w.cancel()
         if not w.wait(wait_ms):
-            # Blocked inside a socket call: keep the QThread alive until it ends on its own.
             w.setParent(None)
             _ORPHAN_WORKERS.append(w)
             w.finished.connect(lambda *_a, _w=w: _ORPHAN_WORKERS.remove(_w) if _w in _ORPHAN_WORKERS else None)
         self.worker = None
 
     def _cleanup_temp_slice(self):
-        """Kept for backwards compatibility; the worker now owns (and deletes) temp files."""
         self.temp_slice_path = None
 
     def reject(self):
-        # Esc / Cancel button / window close all land here: stop the job first.
         self._stop_worker()
         super().reject()
 
