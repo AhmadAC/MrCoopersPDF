@@ -87,7 +87,16 @@ class PresentationBurnMixin(_Base):
                     )
                     w_pdf = max(1, int(round(stroke.width * scale_x)))
                     if stroke.kind == ToolMode.HIGHLIGHTER:
-                        if len(clean_pts) < 2:
+                        if len(clean_pts) == 1:
+                            edit_tab._add({
+                                "type": "draw",
+                                "page": page_idx,
+                                "points": clean_pts,
+                                "color": col,
+                                "width": w_pdf,
+                                "opacity": 0.35,
+                            })
+                            added_any = True
                             continue
                         xs = [p[0] for p in clean_pts]
                         ys = [p[1] for p in clean_pts]

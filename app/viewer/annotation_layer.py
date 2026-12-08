@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QPoint, QPointF, QRectF, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker
 from PySide6.QtWidgets import QWidget
 
 from app.viewer.annotation_events import AnnotationEventsMixin
@@ -65,6 +65,7 @@ class AnnotationOverlay(AnnotationEventsMixin, QWidget):
         self._current_stroke: Stroke | None = None
         self._current_page: int = 0
         self._laser_pos: QPoint | None = None
+        self._brush_pos: QPoint | None = None
 
         self._active_box: TextBox | None = None
         self._cursor_pos: int = 0
@@ -105,6 +106,11 @@ class AnnotationOverlay(AnnotationEventsMixin, QWidget):
         self._current_stroke = None
         if self._tool == ToolMode.LASER and new_tool != ToolMode.LASER:
             self._laser_pos = None
+        if new_tool in (ToolMode.PEN, ToolMode.HIGHLIGHTER):
+            local_pos = self.mapFromGlobal(QCursor.pos())
+            self._brush_pos = local_pos if self.rect().contains(local_pos) else None
+        else:
+            self._brush_pos = None
         self._tool = new_tool
         passthrough = (new_tool == ToolMode.POINTER)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, passthrough)
@@ -124,6 +130,17 @@ class AnnotationOverlay(AnnotationEventsMixin, QWidget):
             self._highlighter_color = QColor(c.red(), c.green(), c.blue(), 90)
         else:
             self._pen_color = QColor(c)
+        self.update()
+
+    def step_brush_size(self, delta: int) -> None:
+        """Adjust pen or highlighter brush diameter with [ and ]."""
+        if self._tool == ToolMode.HIGHLIGHTER:
+            self._highlighter_width = max(4, min(60, int(self._highlighter_width) + delta * 2))
+        elif self._tool == ToolMode.PEN:
+            self._pen_width = max(1, min(30, int(self._pen_width) + delta))
+        else:
+            return
+        self.update()
 
     def pen_color(self) -> QColor:
         return QColor(self._pen_color)

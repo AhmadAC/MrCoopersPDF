@@ -1,5 +1,5 @@
 # app/viewer/annotation_painter.py
-"""MrCoopersPDF – Annotation overlay painter rendering strokes, text boxes, and laser pointer."""
+"""MrCoopersPDF – Annotation overlay painter rendering strokes, text boxes, brush circle cursor, and laser pointer."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class AnnotationPainter:
-    """Renders freehand strokes, transparent cloud boxes, text outlines, and laser highlights."""
+    """Renders freehand strokes, transparent cloud boxes, text outlines, brush circle cursor, and laser highlights."""
 
     @staticmethod
     def paint(overlay: AnnotationOverlay) -> None:
@@ -127,7 +127,29 @@ class AnnotationPainter:
 
         p.restore()
 
-        # 2. Draw laser pointer (20% opacity) in screen space
+        # 2. Draw brush circle cursor for Pen and Highlighter in screen space
+        brush_pos = getattr(overlay, "_brush_pos", None)
+        if overlay._tool in (ToolMode.PEN, ToolMode.HIGHLIGHTER) and brush_pos is not None:
+            if overlay._tool == ToolMode.HIGHLIGHTER:
+                qcol = QColor(overlay._highlighter_color)
+                diameter = max(1.0, float(overlay._highlighter_width))
+            else:
+                qcol = QColor(overlay._pen_color)
+                diameter = max(1.0, float(overlay._pen_width))
+            radius = diameter / 2.0
+            center = QPointF(brush_pos.x() + 0.5, brush_pos.y() + 0.5)
+            lum = 0.299 * qcol.red() + 0.587 * qcol.green() + 0.114 * qcol.blue()
+            ring = QColor(255, 255, 255) if lum < 140 else QColor(0, 0, 0)
+            p.save()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qcol)
+            p.drawEllipse(center, radius, radius)
+            p.setPen(QPen(ring, 1.0))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(center, radius + 0.5, radius + 0.5)
+            p.restore()
+
+        # 3. Draw laser pointer (20% opacity) in screen space
         if overlay._tool == ToolMode.LASER and overlay._laser_pos is not None:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(239, 68, 68, 51))

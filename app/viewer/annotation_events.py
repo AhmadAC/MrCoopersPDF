@@ -75,6 +75,7 @@ class AnnotationEventsMixin(_Base):
         _default_text_stroke: bool
         _default_text_cloud: bool
         _laser_pos: QPoint | None
+        _brush_pos: QPoint | None
 
         def parentWidget(self) -> QWidget | None: ...
         def update(self, *args: Any) -> None: ...
@@ -135,6 +136,12 @@ class AnnotationEventsMixin(_Base):
             e.accept()
         else:
             super().contextMenuEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        if self._tool in (ToolMode.PEN, ToolMode.HIGHLIGHTER) and e.button() == Qt.MouseButton.LeftButton:
+            self.mousePressEvent(e)
+            return
+        super().mouseDoubleClickEvent(e)
 
     def mousePressEvent(self, e):
         if e.button() != Qt.MouseButton.LeftButton:
@@ -235,6 +242,7 @@ class AnnotationEventsMixin(_Base):
             self.update()
 
         if self._tool in (ToolMode.PEN, ToolMode.HIGHLIGHTER):
+            self._brush_pos = pos
             self._current_stroke = self._new_stroke(pos)
             self.update()
             e.accept()
@@ -310,15 +318,17 @@ class AnnotationEventsMixin(_Base):
             e.accept()
             return
 
-        if self._current_stroke is not None and (e.buttons() & Qt.MouseButton.LeftButton):
-            unpanned_curr = self._untransformed_point(pos)
-            last = self._current_stroke.points[-1]
-            dx = unpanned_curr.x() - last.x()
-            dy = unpanned_curr.y() - last.y()
-            if dx * dx + dy * dy >= _POINT_MERGE_SQ:
-                self._current_stroke.path.lineTo(unpanned_curr)
-                self._current_stroke.points.append(QPoint(unpanned_curr))
-                self.update()
+        if self._tool in (ToolMode.PEN, ToolMode.HIGHLIGHTER):
+            self._brush_pos = pos
+            if self._current_stroke is not None and (e.buttons() & Qt.MouseButton.LeftButton):
+                unpanned_curr = self._untransformed_point(pos)
+                last = self._current_stroke.points[-1]
+                dx = unpanned_curr.x() - last.x()
+                dy = unpanned_curr.y() - last.y()
+                if dx * dx + dy * dy >= _POINT_MERGE_SQ:
+                    self._current_stroke.path.lineTo(unpanned_curr)
+                    self._current_stroke.points.append(QPoint(unpanned_curr))
+            self.update()
             e.accept()
             return
 
@@ -344,10 +354,7 @@ class AnnotationEventsMixin(_Base):
             return
 
         if self._current_stroke is not None:
-            if len(self._current_stroke.points) >= 2 or (
-                len(self._current_stroke.points) == 1
-                and self._current_stroke.kind == ToolMode.PEN
-            ):
+            if len(self._current_stroke.points) >= 1:
                 self._push_undo()
                 self._strokes.setdefault(self._current_page, []).append(self._current_stroke)
             self._current_stroke = None
@@ -581,5 +588,8 @@ class AnnotationEventsMixin(_Base):
     def leaveEvent(self, e):
         if self._tool == ToolMode.LASER and self._laser_pos is not None:
             self._laser_pos = None
+            self.update()
+        if self._brush_pos is not None:
+            self._brush_pos = None
             self.update()
         super().leaveEvent(e)

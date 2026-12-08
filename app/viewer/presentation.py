@@ -11,12 +11,13 @@ import time
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, QPoint, Signal
-from PySide6.QtGui import QPixmap, QImage, QKeySequence, QShortcut, QCursor
+from PySide6.QtGui import QColor, QPixmap, QImage, QKeySequence, QShortcut, QCursor
 from PySide6.QtWidgets import QWidget, QLabel, QApplication, QMenu
 from shiboken6 import isValid
 import fitz
 
 from app.constants import ACCENT
+from app.highlight_colors import COLOR_SHORTCUTS
 from app.utils import (
     SVG_CHECK,
     SVG_CHEVRON_LEFT,
@@ -42,15 +43,6 @@ _log = logging.getLogger(__name__)
 
 _HUD_AUTO_HIDE_MS = 3000
 _HUD_RESTART_DEBOUNCE_MS = 100
-
-_PALETTE_HOTKEYS = {
-    Qt.Key.Key_1: "#EF4444",
-    Qt.Key.Key_2: "#10B981",
-    Qt.Key.Key_3: "#3B82F6",
-    Qt.Key.Key_4: "#FBBF24",
-    Qt.Key.Key_5: "#111111",
-    Qt.Key.Key_6: "#FFFFFF",
-}
 
 
 class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin, PresentationBurnMixin, QWidget):
@@ -582,6 +574,11 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
     def _on_tool_selected(self, mode: int):
         self._overlay.set_tool(int(mode))
         self._hud.set_active_tool(int(mode))
+        if int(mode) == int(ToolMode.HIGHLIGHTER):
+            hc = self._overlay._highlighter_color
+            self._hud.set_active_color(QColor(hc.red(), hc.green(), hc.blue()))
+        elif int(mode) in (int(ToolMode.PEN), int(ToolMode.TYPE)):
+            self._hud.set_active_color(self._overlay.pen_color())
         if int(mode) in (int(ToolMode.POINTER), int(ToolMode.TYPE)):
             is_toolbar_active = (self._hud.isVisible() and getattr(self, "_toolbar_enabled", True))
             self.setCursor(Qt.CursorShape.ArrowCursor if is_toolbar_active else Qt.CursorShape.BlankCursor)
@@ -675,6 +672,22 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
                 e.accept()
                 return
 
+        if (
+            key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight)
+            and not (
+                modifiers
+                & (
+                    Qt.KeyboardModifier.ControlModifier
+                    | Qt.KeyboardModifier.AltModifier
+                    | Qt.KeyboardModifier.MetaModifier
+                )
+            )
+        ):
+            if self._overlay.tool() in (int(ToolMode.PEN), int(ToolMode.HIGHLIGHTER)):
+                self._overlay.step_brush_size(-1 if key == Qt.Key.Key_BracketLeft else 1)
+                e.accept()
+                return
+
         if key in (Qt.Key.Key_P, Qt.Key.Key_H, Qt.Key.Key_E, Qt.Key.Key_T, Qt.Key.Key_L, Qt.Key.Key_C):
             mapping = {
                 Qt.Key.Key_P: ToolMode.PEN,
@@ -689,15 +702,29 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
                 self._on_tool_selected(int(mapping[key]))
             return
 
-        if key in _PALETTE_HOTKEYS:
+        if (
+            Qt.Key.Key_0 <= key <= Qt.Key.Key_9
+            and not (
+                modifiers
+                & (
+                    Qt.KeyboardModifier.ControlModifier
+                    | Qt.KeyboardModifier.AltModifier
+                    | Qt.KeyboardModifier.MetaModifier
+                    | Qt.KeyboardModifier.ShiftModifier
+                )
+            )
+        ):
             current = self._overlay.tool()
             if current in (int(ToolMode.PEN), int(ToolMode.HIGHLIGHTER), int(ToolMode.TYPE)):
-                from PySide6.QtGui import QColor
-                color = QColor(_PALETTE_HOTKEYS[key])
-                self._overlay.set_pen_color(color)
-                self._hud.set_active_color(color)
-                self._show_hud()
-                return
+                entry = COLOR_SHORTCUTS.get(key - Qt.Key.Key_0)
+                if entry is not None:
+                    _name, rgb = entry
+                    color = QColor.fromRgbF(rgb[0], rgb[1], rgb[2])
+                    self._overlay.set_pen_color(color)
+                    self._hud.set_active_color(color)
+                    self._show_hud()
+                    e.accept()
+                    return
 
         if key == Qt.Key.Key_Up:
             self._scroll_page(up=True)

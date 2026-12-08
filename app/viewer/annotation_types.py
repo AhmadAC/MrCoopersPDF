@@ -252,7 +252,7 @@ def _icon_with_outline(
 def _cursor_for_tool(tool: ToolMode, dark: bool = True) -> QCursor:
     if tool == ToolMode.POINTER:
         return QCursor(Qt.CursorShape.ArrowCursor)
-    if tool == ToolMode.LASER:
+    if tool in (ToolMode.LASER, ToolMode.PEN, ToolMode.HIGHLIGHTER):
         return QCursor(Qt.CursorShape.BlankCursor)
     if tool == ToolMode.TYPE:
         icon_color = "#FFFFFF" if dark else "#000000"
@@ -262,12 +262,6 @@ def _cursor_for_tool(tool: ToolMode, dark: bool = True) -> QCursor:
     icon_color = "#FFFFFF" if dark else "#000000"
     size = _CURSOR_ICON_PX
 
-    if tool == ToolMode.PEN:
-        pix = _icon_with_outline("fa5s.pen", icon_color, 90, size)
-        return QCursor(pix, 2 + _OUTLINE_PAD, 2 + _OUTLINE_PAD)
-    if tool == ToolMode.HIGHLIGHTER:
-        pix = _icon_with_outline("fa5s.highlighter", icon_color, 90, size)
-        return QCursor(pix, 2 + _OUTLINE_PAD, 2 + _OUTLINE_PAD)
     if tool == ToolMode.ERASER:
         pix = _icon_with_outline("fa5s.eraser", icon_color, 0, size)
         c = (size + _OUTLINE_PAD * 2) // 2
