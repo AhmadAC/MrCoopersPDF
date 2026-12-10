@@ -249,20 +249,83 @@ class TabTextActionsMixin(_Base):
         self._btn_text_add.setStyleSheet(active_style if is_add else inactive_style)
         self._btn_text_edit.setStyleSheet(inactive_style if is_add else active_style)
 
-    def _on_text_format_changed(self, *_args):
+    def _on_text_format_changed(self, *_args, attr: str | None = "effects"):
+        """A typography control changed. *attr* is the control ("font"/"size"/"bold"/"italic"/"color"/"effects")."""
         if getattr(self, "_loading_text_settings", False):
             return
-        self._save_text_settings()
+        if getattr(self, "_mode_idx", 1) == 1:  # only Text mode defines the defaults for NEW text
+            self._save_text_settings()
         font = self._text_font.currentText()
         size = float(self._text_size.value())
         color = self._text_color.color_tuple()
         bold = self._btn_bold.isChecked()
         italic = self._btn_italic.isChecked()
         effects = self._current_text_effects()
-        self._canvas.update_active_text_format(font, size, color, bold, italic, effects=effects)
-        if hasattr(self, "_sync_thumbnails") and self._canvas._selected_overlay_idx >= 0:
-            ov = self._canvas._overlays[self._canvas._selected_overlay_idx]
+        c = self._canvas
+        sel = c._selected_overlay_idx
+        has_text_overlay = 0 <= sel < len(c._overlays) and c._overlays[sel].get("type") in ("text", "text_edit")
+        if not c._inline_edit.isVisible() and not has_text_overlay and self._format_selected_pdf_text(
+            attr, font, size, color, bold, italic, effects
+        ):
+            return
+        c.update_active_text_format(font, size, color, bold, italic, effects=effects, attr=attr)
+        if hasattr(self, "_sync_thumbnails") and c._selected_overlay_idx >= 0:
+            ov = c._overlays[c._selected_overlay_idx]
             self._sync_thumbnails({ov.get("page", 0)})
+
+    def _set_format_widgets(self, font, size, color, bold, italic) -> None:
+        """Put values into the typography controls without triggering their handlers."""
+        ws = (self._text_font, self._text_size, self._text_color, self._btn_bold, self._btn_italic)
+        for w in ws:
+            w.blockSignals(True)
+        try:
+            i = self._text_font.findText(font, Qt.MatchFlag.MatchExactly)
+            if i >= 0:
+                self._text_font.setCurrentIndex(i)
+            self._text_size.setValue(int(round(size)))
+            self._text_color.set_color(color)
+            self._btn_bold.setChecked(bool(bold))
+            self._btn_italic.setChecked(bool(italic))
+        finally:
+            for w in ws:
+                w.blockSignals(False)
+
+    def _format_selected_pdf_text(self, attr, font, size, color, bold, italic, effects) -> bool:
+        """Select mode: text of the PDF page is selected (click / drag) but not being edited yet.
+        Turn it into an editable text box, apply the chosen format to all of it and commit."""
+        if getattr(self, "_mode_idx", -1) != 9 or attr is None:
+            return False
+        rect = getattr(self, "_last_selected_rect", None)
+        if rect is None or getattr(self, "_last_selected_page", -1) < 0:
+            return False
+        if not self._sel_result.toPlainText().strip():
+            return False
+        c = self._canvas
+        self._edit_selection()
+        if not c._inline_edit.isVisible():
+            return False
+        c.update_active_text_format(font, size, color, bold, italic, effects=effects, attr=attr)
+        c._commit_inline()
+        self._set_format_widgets(font, size, color, bold, italic)
+        if c._overlays and c._overlays[-1].get("type") == "text_edit":
+            c._selected_overlay_idx = len(c._overlays) - 1
+        c._active_sel_rect = None
+        c.update()
+        if hasattr(self, "_sync_thumbnails"):
+            self._sync_thumbnails({self._last_selected_page})
+        return True
+
+    def _sync_format_from_span(self, span: dict) -> None:
+        """Show the format of the clicked / selected page text in the typography controls."""
+        flags = int(span.get("flags", 0) or 0)
+        col = span.get("color", 0)
+        if isinstance(col, int):
+            col = (((col >> 16) & 255) / 255.0, ((col >> 8) & 255) / 255.0, (col & 255) / 255.0)
+        self._on_text_edit_started({
+            "font": span.get("font", "Helvetica"),
+            "size": float(span.get("size") or span.get("font_size") or 12.0),
+            "color": col, "bold": bool(flags & 16), "italic": bool(flags & 2),
+        })
 
     def _on_text_edit_started(self, fmt: dict):
         widgets = (

@@ -263,8 +263,9 @@ def _build_html_body(edit: dict, new_txt: str) -> str:
             r_hex = _color_value_to_hex(run.get("color", edit.get("color", 0)))
             r_w = "bold" if run.get("bold") else "normal"
             r_s = "italic" if run.get("italic") else "normal"
+            r_sz = f" font-size:{float(run['size']):.2f}pt;" if run.get("size") else ""
             parts.append(
-                f'<span style="color:{r_hex}; font-weight:{r_w}; font-style:{r_s};">{html.escape(rt)}</span>'
+                f'<span style="color:{r_hex}; font-weight:{r_w}; font-style:{r_s};{r_sz}">{html.escape(rt)}</span>'
             )
         if parts:
             return "<div>%s</div>" % "".join(parts)
@@ -343,11 +344,12 @@ def _reinsert_edited_text(fitz, doc, page, edit: dict, warn_fn=None, *, redact: 
                 if not rt:
                     continue
                 col = _color_value_to_rgb(run.get("color", edit.get("color", 0)))
+                r_size = float(run.get("size") or size)
                 if sys_ttf and os.path.isfile(sys_ttf):
-                    page.insert_text(fitz.Point(pt_x, pt_y), rt, fontsize=size, fontfile=sys_ttf, fontname="custom", color=col)
+                    page.insert_text(fitz.Point(pt_x, pt_y), rt, fontsize=r_size, fontfile=sys_ttf, fontname="custom", color=col)
                 else:
-                    page.insert_text(fitz.Point(pt_x, pt_y), rt, fontsize=size, fontname=b14, color=col)
-                pt_x += f_probe.text_length(rt, fontsize=size)
+                    page.insert_text(fitz.Point(pt_x, pt_y), rt, fontsize=r_size, fontname=b14, color=col)
+                pt_x += f_probe.text_length(rt, fontsize=r_size)
             return bool(sys_ttf and os.path.isfile(sys_ttf))
         except Exception:
             _log.exception("insert_text fallback also failed")

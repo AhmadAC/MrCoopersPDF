@@ -21,7 +21,7 @@ from app.utils import (
     ToolHeader, ActionBar, info_lbl, svg_for_name, svg_icon,
     get_system_font_families, is_dark,
     SVG_BOLD, SVG_CHECK, SVG_CLOSE, SVG_COPY, SVG_EDIT, SVG_ERASER,
-    SVG_HIGHLIGHTER, SVG_ITALIC, SVG_PLUS, SVG_ROTATE_LEFT, SVG_ROTATE_RIGHT,
+    SVG_HIGHLIGHTER, SVG_ITALIC, SVG_PASTE, SVG_PLUS, SVG_ROTATE_LEFT, SVG_ROTATE_RIGHT,
     SVG_CHEVRON_LEFT, SVG_CHEVRON_RIGHT, SVG_SIGNATURE, SVG_TRASH,
 )
 from app.i18n import t, get_saved_signature, get_highlight_opacity, _CONFIG_PATH
@@ -321,8 +321,9 @@ def setup_editor_ui(tab) -> None:
     cv.addWidget(grp_page)
 
     # 3. Edit Modes Grid
-    grp_mode = QGroupBox(t("edit.mode"))
+    grp_mode = QWidget()
     gm = QGridLayout(grp_mode)
+    gm.setContentsMargins(0, 2, 0, 2)
     gm.setSpacing(4)
     tab._mode_btns = []
     tab._mode_btn_idx = {}
@@ -341,9 +342,9 @@ def setup_editor_ui(tab) -> None:
     cv.addWidget(grp_mode)
 
     # 4. Mode Options Stack
-    grp_opts = QGroupBox(t("edit.options"))
+    grp_opts = QWidget()
     go = QVBoxLayout(grp_opts)
-    go.setContentsMargins(6, 6, 6, 6)
+    go.setContentsMargins(0, 0, 0, 0)
     tab._opt_stack = QStackedWidget()
     tab._hint_labels = []
 
@@ -461,48 +462,54 @@ def _build_mode_options(tab) -> None:
     mode_btn_row.addWidget(tab._btn_text_edit)
     v1.addLayout(mode_btn_row)
 
+    # Typography controls live in one container so the very same widgets can be shown in Text mode
+    # and in Select mode (see TabModesActionsMixin._place_format_box).
+    tab._fmt_box = QWidget()
+    fv = QVBoxLayout(tab._fmt_box)
+    fv.setContentsMargins(0, 0, 0, 0)
+    fv.setSpacing(6)
+
     font_row = QHBoxLayout()
-    font_row.addWidget(QLabel("Font:"))
+    font_row.addWidget(QLabel(t("edit.fmt.font", default="Font:")))
     tab._text_font = FocusComboBox()
     tab._text_font.setMaxVisibleItems(20)
     tab._text_font.addItems(get_system_font_families())
-    tab._text_font.currentTextChanged.connect(tab._on_text_format_changed)
+    tab._text_font.currentTextChanged.connect(lambda *_: tab._on_text_format_changed(attr="font"))
     font_row.addWidget(tab._text_font, 1)
-    v1.addLayout(font_row)
+    fv.addLayout(font_row)
 
     row1 = QHBoxLayout(); row1.setSpacing(8)
     row1.addWidget(QLabel(t("dialog.insert_size")))
     tab._text_size = FocusSpinBox()
     tab._text_size.setMinimum(4); tab._text_size.setMaximum(200); tab._text_size.setValue(12)
-    tab._text_size.valueChanged.connect(tab._on_text_format_changed)
+    tab._text_size.valueChanged.connect(lambda *_: tab._on_text_format_changed(attr="size"))
     row1.addWidget(tab._text_size)
 
     tab._btn_bold = QPushButton(); tab._btn_bold.setIcon(svg_icon(SVG_BOLD, color=TEXT_PRI, size=14))
     tab._btn_bold.setIconSize(QSize(14, 14))
     tab._btn_bold.setCheckable(True); tab._btn_bold.setFixedSize(32, 32); tab._btn_bold.setToolTip("Bold (Ctrl+B)")
-    tab._btn_bold.toggled.connect(tab._on_text_format_changed)
+    tab._btn_bold.toggled.connect(lambda *_: tab._on_text_format_changed(attr="bold"))
     row1.addWidget(tab._btn_bold)
 
     tab._btn_italic = QPushButton(); tab._btn_italic.setIcon(svg_icon(SVG_ITALIC, color=TEXT_PRI, size=14))
     tab._btn_italic.setIconSize(QSize(14, 14))
     tab._btn_italic.setCheckable(True); tab._btn_italic.setFixedSize(32, 32); tab._btn_italic.setToolTip("Italic (Ctrl+I)")
-    tab._btn_italic.toggled.connect(tab._on_text_format_changed)
+    tab._btn_italic.toggled.connect(lambda *_: tab._on_text_format_changed(attr="italic"))
     row1.addWidget(tab._btn_italic)
-    v1.addLayout(row1)
+    fv.addLayout(row1)
 
     row_col = QHBoxLayout()
     row_col.addWidget(QLabel(t("dialog.insert_color")))
     tab._text_color = ColorPickerButton((0, 0, 0))
-    tab._text_color.color_changed.connect(lambda c: tab._on_text_format_changed())
+    tab._text_color.color_changed.connect(lambda c: tab._on_text_format_changed(attr="color"))
     row_col.addWidget(tab._text_color); row_col.addStretch()
+    fv.addLayout(row_col)
 
     tab._btn_del_text = QPushButton(t("btn.delete"))
     tab._btn_del_text.setIcon(svg_icon(SVG_TRASH, color="#EF4444", size=14))
     tab._btn_del_text.setIconSize(QSize(14, 14))
     tab._btn_del_text.setCursor(Qt.CursorShape.PointingHandCursor)
     tab._btn_del_text.clicked.connect(tab._delete_active_text)
-    row_col.addWidget(tab._btn_del_text)
-    v1.addLayout(row_col)
 
     # Optional Drop Shadow & Outline Thickness Effects
     fx_hdr_row = QHBoxLayout()
@@ -519,7 +526,7 @@ def _build_mode_options(tab) -> None:
     tab._shadow_color.setVisible(False)
     fx_hdr_row.addWidget(tab._shadow_color)
     fx_hdr_row.addStretch()
-    v1.addLayout(fx_hdr_row)
+    fv.addLayout(fx_hdr_row)
 
     tab._shadow_opts_w = QWidget()
     sh_grid = QGridLayout(tab._shadow_opts_w)
@@ -559,7 +566,7 @@ def _build_mode_options(tab) -> None:
     sh_grid.addWidget(QLabel("Thickness:"), 1, 2)
     sh_grid.addWidget(tab._shadow_thickness, 1, 3)
     tab._shadow_opts_w.setVisible(False)
-    v1.addWidget(tab._shadow_opts_w)
+    fv.addWidget(tab._shadow_opts_w)
 
     out_hdr_row = QHBoxLayout()
     out_hdr_row.setSpacing(6)
@@ -588,7 +595,7 @@ def _build_mode_options(tab) -> None:
     tab._outline_opts_w.setVisible(False)
     out_hdr_row.addWidget(tab._outline_opts_w)
     out_hdr_row.addStretch()
-    v1.addLayout(out_hdr_row)
+    fv.addLayout(out_hdr_row)
 
     dark = is_dark()
     chk_border = "#666666" if dark else "#94A3B8"
@@ -605,6 +612,11 @@ def _build_mode_options(tab) -> None:
     tab._text_hint = QLabel("Click anywhere on the page to insert new text exactly where you click.")
     tab._text_hint.setWordWrap(True)
     tab._text_hint.setStyleSheet(f"color:{ACCENT}; font-size:11px;")
+    # Text-mode host for the typography box (moved to the Select panel while Select mode is active).
+    tab._fmt_host_text = QVBoxLayout(); tab._fmt_host_text.setContentsMargins(0, 0, 0, 0)
+    tab._fmt_host_text.addWidget(tab._fmt_box)
+    v1.addLayout(tab._fmt_host_text)
+    v1.addWidget(tab._btn_del_text, 0, Qt.AlignmentFlag.AlignLeft)
     v1.addWidget(tab._text_hint); v1.addStretch()
     tab._opt_stack.addWidget(w1)
 
@@ -616,8 +628,17 @@ def _build_mode_options(tab) -> None:
     except RuntimeError: pass
     tab._img_drop.btn.clicked.connect(tab._pick_image)
     v2.addWidget(tab._img_drop)
+    tab._btn_paste_image = QPushButton(t("edit.paste_image"))
+    tab._btn_paste_image.setIcon(svg_icon(SVG_PASTE, color=ACCENT, size=14))
+    tab._btn_paste_image.setIconSize(QSize(14, 14))
+    tab._btn_paste_image.setToolTip(t("edit.paste_image.btn"))
+    tab._btn_paste_image.setCursor(Qt.CursorShape.PointingHandCursor)
+    tab._btn_paste_image.clicked.connect(lambda: tab.paste_image_from_clipboard())
+    v2.addWidget(tab._btn_paste_image)
     hint2 = QLabel(t("edit.hint.image")); hint2.setStyleSheet(f"color:{TEXT_SEC}; font-size:11px;")
-    tab._hint_labels.append(hint2); v2.addWidget(hint2); v2.addStretch()
+    tab._hint_labels.append(hint2); v2.addWidget(hint2)
+    hint2b = QLabel(t("edit.paste_image.hint")); hint2b.setWordWrap(True); hint2b.setStyleSheet(f"color:{TEXT_SEC}; font-size:11px;")
+    tab._hint_labels.append(hint2b); v2.addWidget(hint2b); v2.addStretch()
     tab._opt_stack.addWidget(w2)
 
     init_hi_pct = max(5, min(100, int(round(get_highlight_opacity() * 100))))
@@ -882,6 +903,19 @@ def _build_mode_options(tab) -> None:
     v8.addLayout(sel_btn_row1)
     v8.addLayout(sel_btn_row2)
     v8.addLayout(sel_btn_row3)
+
+    lbl_fmt = QLabel(t("edit.fmt.title", default="Text format"))
+    lbl_fmt.setStyleSheet(f"color:{TEXT_PRI}; font-size:10pt; font-weight:600; margin-top:6px;")
+    v8.addWidget(lbl_fmt)
+    tab._fmt_host_select = QVBoxLayout(); tab._fmt_host_select.setContentsMargins(0, 0, 0, 0)
+    v8.addLayout(tab._fmt_host_select)
+    hint8b = QLabel(t("edit.fmt.hint", default=(
+        "Click a text box or select page text, then change font, size, color, bold or italic. "
+        "While editing a box, highlight part of the text to format only that part "
+        "(font applies to the whole box).")))
+    hint8b.setStyleSheet(f"color:{TEXT_SEC}; font-size:11px;"); hint8b.setWordWrap(True)
+    tab._hint_labels.append(hint8b)
+    v8.addWidget(hint8b)
     v8.addStretch()
     tab._opt_stack.addWidget(w8)
 

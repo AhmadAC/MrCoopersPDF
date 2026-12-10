@@ -1,0 +1,27 @@
+MrCoopersPDF update - text formatting, cleaner Edit panel, paste everywhere
+===========================================================================
+Extract over your MrCoopersPDF folder and overwrite. This zip is cumulative: it also contains the
+earlier "paste image" files, so it can be applied on its own.
+
+1. Edit panel
+   - Removed the "Edit mode" and "Options" headings/frames; the tool icons and options sit directly in the sidebar.
+   - Fixed raw keys such as "edit.selected_text" / "tool.text.edit_mode": t() ignored its default= argument
+     (app/i18n.py), so every label that relied on it showed the key. All such labels now show real text.
+
+2. Select mode now has Font, Size, Bold, Italic, Color (+ shadow/outline)
+   - Click a text box, or click / drag-select text already in the PDF, then change the controls.
+   - Whole box selected  -> format applies to all its text (undoable with Ctrl+Z).
+   - Editing a box and highlighting part of the text -> size, bold, italic and color apply to that part only.
+     (The font family always applies to the whole box.) Saved to the PDF with the mixed sizes.
+   - The controls show the format of the text you click / select.
+   - Text-mode defaults for NEW text are no longer overwritten when you format in Select mode.
+
+3. Paste from anywhere
+   - Ctrl+V in the Viewer (or Edit tab) with an image or text on the clipboard switches to Edit mode and pastes it:
+     image -> movable / resizable picture, text -> new text box (uses the current Text font/size/color).
+   - Right-click > Paste in Edit mode does the same at the click position.
+
+Files changed: app/i18n.py, app/window.py, app/editor/{canvas.py, canvas_events_menu.py, canvas_events_press_release.py,
+canvas_painter1.py, canvas_text1.py, apply_edits.py, text_reinsert.py, tab_actions.py, tab_actions_modes.py,
+tab_actions_selection.py, tab_actions_text.py, tab_ui.py}
+New: app/editor/clipboard_image.py, app/editor/tab_actions_paste.py

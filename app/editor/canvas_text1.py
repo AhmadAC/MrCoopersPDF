@@ -11,6 +11,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontDatabase,
+    QFontMetricsF,
     QPalette,
     QTextCharFormat,
     QTextCursor,
@@ -143,6 +144,7 @@ class _InlineRichEdit(QTextEdit):
         self.setObjectName("inline_pdf_text_edit")
         self.setFrameShape(QFrame.Shape.NoFrame)
         self._base_color = QColor(0, 0, 0)
+        self._base_pt = 0.0  # exact point size of the box's base font (per-selection sizes are relative to it)
         self._multiline_enter = False
         self.setAcceptRichText(False)
         self.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
@@ -217,6 +219,7 @@ class _InlineRichEdit(QTextEdit):
         runs: list[dict],
         base_font: QFont,
         base_color: QColor,
+        base_size: float = 0.0,
     ) -> None:
         self.blockSignals(True)
         self.clear()
@@ -231,7 +234,12 @@ class _InlineRichEdit(QTextEdit):
                 continue
             fmt = QTextCharFormat()
             fmt.setFontFamily(base_font.family())
-            fmt.setFontPointSize(base_font.pointSizeF())
+            r_size = float(run.get("size") or 0)
+            bpt = self._base_pt or base_font.pointSizeF()
+            if r_size > 0 and base_size > 0:
+                fmt.setFontPointSize(bpt * r_size / base_size)
+            else:
+                fmt.setFontPointSize(bpt)
             fmt.setForeground(_color_value_to_qcolor(run.get("color", base_color)))
             is_b = bool(run.get("bold", base_font.bold()))
             is_i = bool(run.get("italic", base_font.italic()))
@@ -240,10 +248,52 @@ class _InlineRichEdit(QTextEdit):
             cur.insertText(r_txt, fmt)
         self.blockSignals(False)
 
-    def apply_uniform_style(self, base_font: QFont, base_color: QColor, preserve_runs: bool = False) -> None:
+    def _scale_fragment_sizes(self, ratio: float, old_pt: float) -> None:
+        """Multiply every character's point size by *ratio* (characters without an explicit size use old_pt)."""
+        doc = self.document()
+        n = max(0, doc.characterCount() - 1)
+        if n == 0 or ratio <= 0:
+            return
+        groups: list[tuple[int, int, float]] = []
+        cur = QTextCursor(doc)
+        for pos in range(n):
+            cur.setPosition(pos)
+            cur.setPosition(pos + 1, QTextCursor.MoveMode.KeepAnchor)
+            pt = cur.charFormat().fontPointSize() or old_pt
+            if groups and abs(groups[-1][2] - pt) < 1e-6 and groups[-1][1] == pos:
+                groups[-1] = (groups[-1][0], pos + 1, pt)
+            else:
+                groups.append((pos, pos + 1, pt))
+        was_blocked = self.blockSignals(True)
+        try:
+            for s, e, pt in groups:
+                cur.setPosition(s)
+                cur.setPosition(e, QTextCursor.MoveMode.KeepAnchor)
+                f = QTextCharFormat()
+                f.setFontPointSize(max(0.5, pt * ratio))
+                cur.mergeCharFormat(f)
+        finally:
+            self.blockSignals(was_blocked)
+
+    def apply_uniform_style(
+        self,
+        base_font: QFont,
+        base_color: QColor,
+        preserve_runs: bool = False,
+        rescale_only: bool = False,
+    ) -> None:
+        """Style the whole box. With *rescale_only* (zoom changes) the per-selection family / size / bold /
+        italic are kept and only scaled with the zoom, so partly formatted text survives zooming."""
+        old_pt = self._base_pt or self.document().defaultFont().pointSizeF()
+        self._base_pt = base_font.pointSizeF()
         self.setFont(base_font)
         self.document().setDefaultFont(base_font)
         self.set_base_text_color(base_color)
+        if rescale_only:
+            new_pt = base_font.pointSizeF()
+            if old_pt > 0 and abs(new_pt - old_pt) > 1e-6:
+                self._scale_fragment_sizes(new_pt / old_pt, old_pt)
+            return
         fmt = QTextCharFormat()
         fmt.setFontFamily(base_font.family())
         fmt.setFontPointSize(base_font.pointSizeF())
@@ -261,7 +311,9 @@ class _InlineRichEdit(QTextEdit):
         default_color: tuple[float, float, float],
         default_bold: bool,
         default_italic: bool,
+        default_size: float = 0.0,
     ) -> list[dict]:
+        base_pt = self._base_pt or self.document().defaultFont().pointSizeF()
         cur = QTextCursor(self.document())
         cur.setPosition(0)
         runs: list[dict] = []
@@ -287,10 +339,24 @@ class _InlineRichEdit(QTextEdit):
             else:
                 italic = default_italic
 
-            if runs and runs[-1]["color"] == col and runs[-1]["bold"] == bold and runs[-1]["italic"] == italic:
+            size = 0.0
+            if default_size > 0 and base_pt > 0 and cf.hasProperty(QTextFormat.Property.FontPointSize):
+                pt = cf.fontPointSize()
+                if pt > 0:
+                    size = round(default_size * pt / base_pt, 2)
+            if abs(size - default_size) <= 0.05:
+                size = 0.0
+
+            if (
+                runs and runs[-1]["color"] == col and runs[-1]["bold"] == bold
+                and runs[-1]["italic"] == italic and runs[-1].get("size", 0.0) == size
+            ):
                 runs[-1]["text"] += ch
             else:
-                runs.append({"text": ch, "color": col, "bold": bold, "italic": italic})
+                run = {"text": ch, "color": col, "bold": bold, "italic": italic}
+                if size > 0:
+                    run["size"] = size
+                runs.append(run)
         return runs
 
     def wheelEvent(self, e):
@@ -326,6 +392,9 @@ class CanvasInlineTextManager:
         self.edit.installEventFilter(canvas)
         self.edit.returnPressed.connect(self.commit)
         self.edit.textChanged.connect(lambda *args: self.reposition() if self.mode in ("insert", "edit") else None)
+        self._syncing_fmt = False
+        self.edit.selectionChanged.connect(self._emit_selection_format)
+        self.edit.cursorPositionChanged.connect(self._emit_selection_format)
 
         self.mode: str | None = None
         self.span: dict | None = None
@@ -447,7 +516,7 @@ class CanvasInlineTextManager:
         runs = span.get("runs")
         if runs:
             fnt = self.edit.font()
-            self.edit.load_runs(runs, fnt, _color_value_to_qcolor(color))
+            self.edit.load_runs(runs, fnt, _color_value_to_qcolor(color), base_size=visual_size)
         else:
             self.edit.blockSignals(True)
             self.edit.setText(self.original_text)
@@ -554,6 +623,10 @@ class CanvasInlineTextManager:
                 self.insert_color = color
         self.canvas.update()
 
+    # ── Formatting (font / size / color / bold / italic) ─────────────────────────────────────────
+
+    _FMT_ATTRS = ("font", "size", "bold", "italic", "color")
+
     def update_format(
         self,
         font: str,
@@ -562,71 +635,298 @@ class CanvasInlineTextManager:
         bold: bool,
         italic: bool,
         effects: dict | None = None,
+        attr: str | None = None,
     ):
-        flags = (16 if bold else 0) | (2 if italic else 0)
+        """Apply the format panel to whatever is being edited.
+
+        *attr* names the one control the user just changed ("font", "size", "bold", "italic", "color",
+        "effects"); only that property is touched. Size / bold / italic / color then apply to the highlighted
+        text only when part of the text is selected in the inline editor, otherwise to the whole box. The font
+        family always applies to the whole box. With attr=None every property is applied to the whole box.
+        """
+        if self.mode == "insert" or (self.mode == "edit" and self.span is not None):
+            self._update_inline_format(attr, font, size, color, bold, italic, effects)
+            return
+        self._update_overlay_format(attr, font, size, color, bold, italic, effects)
+
+    def _partial_selection(self) -> bool:
+        cur = self.edit.textCursor()
+        if not cur.hasSelection():
+            return False
+        n = len(self.edit.toPlainText())
+        return not (cur.selectionStart() <= 0 and cur.selectionEnd() >= n)
+
+    def _update_inline_format(self, attr, font, size, color, bold, italic, effects) -> None:
         c = self.canvas
-        if self.mode == "edit" and self.span is not None:
-            prev_color = _color_value_to_tuple(self.span.get("color", 0))
-            self.span["font"] = font
-            self.span["size"] = size
-            self.span["font_size"] = size
-            self.span["flags"] = flags
+        z = c._zoom or 1.0
+        edit_mode = self.mode == "edit"
+        attrs = set(self._FMT_ATTRS) if attr is None else {attr}
+        partial = attr is not None and self._partial_selection()
+
+        if edit_mode:
+            h = self.span
+            cur_font = h.get("font", font)
+            cur_size = float(h.get("font_size") or h.get("size") or size)
+            cur_flags = int(h.get("flags", 0) or 0)
+            prev_color = _color_value_to_tuple(h.get("color", 0))
+        else:
+            cur_font, cur_size, cur_flags = self.insert_font, self.insert_size, self.insert_flags
+            prev_color = _color_value_to_tuple(self.insert_color)
+
+        new_font = font if "font" in attrs else cur_font
+        new_size, new_flags = cur_size, cur_flags
+        if attr is None:
+            new_size = size
+            new_flags = (16 if bold else 0) | (2 if italic else 0)
+        elif not partial:
+            if "size" in attrs:
+                new_size = size
+            if "bold" in attrs:
+                new_flags = (new_flags | 16) if bold else (new_flags & ~16)
+            if "italic" in attrs:
+                new_flags = (new_flags | 2) if italic else (new_flags & ~2)
+
+        if edit_mode:
+            h["font"] = new_font
+            h["size"] = new_size
+            h["font_size"] = new_size
+            h["flags"] = new_flags
             if effects is not None:
                 for k in _EFFECT_KEYS:
                     if k in ("has_cloud", "cloud_enabled", "has_stroke"):
                         if k in effects:
-                            self.span[k] = effects[k]
+                            h[k] = effects[k]
                         continue
                     if k in effects:
-                        self.span[k] = effects[k]
+                        h[k] = effects[k]
                     else:
-                        self.span.pop(k, None)
-            self._style_inline_edit(self.span, preserve_runs=True)
-            if _color_value_to_tuple(color) != prev_color:
-                self.apply_color(color)
-            self.reposition()
-            c.update()
-        elif self.mode == "insert":
-            prev_color = _color_value_to_tuple(self.insert_color)
-            self.insert_font = font
-            self.insert_size = size
-            self.insert_flags = flags
+                        h.pop(k, None)
+            box_color = h.get("color", 0)
+            is_added_overlay = bool(self.target_overlay and self.target_overlay.get("type") == "text")
+            bg_style = "transparent" if is_added_overlay else "#FFFFFF"
+            fx = h
+        else:
+            self.insert_font, self.insert_size, self.insert_flags = new_font, new_size, new_flags
             if effects is not None:
                 self.insert_effects = dict(effects)
-            self._style_inline_insert(preserve_runs=True)
-            if _color_value_to_tuple(color) != prev_color:
-                self.apply_color(color)
-            self.reposition()
-            c.update()
-        elif 0 <= c._selected_overlay_idx < len(c._overlays):
-            ov = c._overlays[c._selected_overlay_idx]
-            if ov.get("type") in ("text", "text_edit"):
-                ov["font"] = font
-                ov["size"] = size
-                if ov.get("type") == "text_edit":
-                    ov["font_size"] = size
-                    ov["_font_changed"] = True
-                ov["color"] = color
-                ov["flags"] = flags
-                if effects is not None:
-                    for k in _EFFECT_KEYS:
-                        if k in ("has_cloud", "cloud_enabled", "has_stroke"):
-                            if k in effects:
-                                ov[k] = effects[k]
-                            continue
-                        if k in effects:
-                            ov[k] = effects[k]
-                        else:
-                            ov.pop(k, None)
-                if ov.get("runs"):
-                    ov["runs"] = [
-                        dict(r, bold=bold, italic=italic, color=color)
-                        for r in ov["runs"]
-                    ]
-                c.overlay_changed.emit()
-                c.update()
+            box_color = self.insert_color
+            bg_style = "transparent"
+            fx = self.insert_effects
 
-    def _style_inline_insert(self, preserve_runs: bool = True):
+        # New base font for the box (also refreshes the editor's default font / stylesheet).
+        fnt = build_canvas_qfont(c, new_font, new_size, z, bool(new_flags & 16), bool(new_flags & 2))
+        self._apply_edit_stylesheet(fnt, bg_style)
+        self.edit.apply_uniform_style(fnt, _color_value_to_qcolor(box_color), preserve_runs=True, rescale_only=True)
+
+        # Whole-box merges (font family is always box-wide).
+        whole = QTextCharFormat()
+        any_whole = False
+        if "font" in attrs:
+            whole.setFontFamily(fnt.family())
+            any_whole = True
+        if not partial:
+            if "size" in attrs:
+                whole.setFontPointSize(fnt.pointSizeF())
+                any_whole = True
+            if "bold" in attrs:
+                whole.setFontWeight(QFont.Weight.Bold if (new_flags & 16) else QFont.Weight.Normal)
+                any_whole = True
+            if "italic" in attrs:
+                whole.setFontItalic(bool(new_flags & 2))
+                any_whole = True
+        if any_whole:
+            c_all = QTextCursor(self.edit.document())
+            c_all.select(QTextCursor.SelectionType.Document)
+            c_all.mergeCharFormat(whole)
+            self.edit.mergeCurrentCharFormat(whole)
+
+        # Selection-only merges.
+        if partial:
+            sel = QTextCharFormat()
+            any_sel = False
+            if "size" in attrs:
+                sel.setFontPointSize(build_canvas_qfont(c, new_font, size, z).pointSizeF())
+                any_sel = True
+            if "bold" in attrs:
+                sel.setFontWeight(QFont.Weight.Bold if bold else QFont.Weight.Normal)
+                any_sel = True
+            if "italic" in attrs:
+                sel.setFontItalic(bool(italic))
+                any_sel = True
+            if any_sel:
+                cur = self.edit.textCursor()
+                cur.mergeCharFormat(sel)
+                self.edit.setTextCursor(cur)
+
+        if "color" in attrs and (attr is not None or _color_value_to_tuple(color) != prev_color):
+            self.apply_color(color)
+        if effects is not None:
+            self._apply_viewport_effects(fx)
+        self.reposition()
+        c.update()
+
+    def _emit_selection_format(self) -> None:
+        """Mirror the format of the text under the caret / selection into the side-panel controls."""
+        if getattr(self, "_syncing_fmt", False) or not self.edit.isVisible():
+            return
+        if self.mode not in ("edit", "insert"):
+            return
+        self._syncing_fmt = True
+        try:
+            if self.mode == "edit" and self.span is not None:
+                h = self.span
+                box_font = h.get("font", "Helvetica")
+                box_size = float(h.get("font_size") or h.get("size") or 12.0)
+                box_flags = int(h.get("flags", 0) or 0)
+                box_color = _color_value_to_tuple(h.get("color", 0))
+                fx = {k: h[k] for k in _EFFECT_KEYS if k in h}
+            else:
+                box_font, box_size = self.insert_font, self.insert_size
+                box_flags = self.insert_flags
+                box_color = _color_value_to_tuple(self.insert_color)
+                fx = dict(self.insert_effects)
+            cur = self.edit.textCursor()
+            probe = QTextCursor(cur)
+            if cur.hasSelection():
+                probe.setPosition(min(cur.anchor(), cur.position()) + 1)
+            cf = probe.charFormat()
+            size, bold, italic, col = box_size, bool(box_flags & 16), bool(box_flags & 2), box_color
+            base_pt = self.edit._base_pt or self.edit.document().defaultFont().pointSizeF()
+            if base_pt > 0 and cf.hasProperty(QTextFormat.Property.FontPointSize) and cf.fontPointSize() > 0:
+                size = round(box_size * cf.fontPointSize() / base_pt, 2)
+            if cf.hasProperty(QTextFormat.Property.FontWeight):
+                bold = cf.fontWeight() >= QFont.Weight.Bold
+            if cf.hasProperty(QTextFormat.Property.FontItalic):
+                italic = cf.fontItalic()
+            if cf.hasProperty(QTextFormat.Property.ForegroundBrush) and cf.foreground().style() != Qt.BrushStyle.NoBrush:
+                qc = cf.foreground().color()
+                col = (round(qc.redF(), 4), round(qc.greenF(), 4), round(qc.blueF(), 4))
+            fmt = {"font": box_font, "size": size, "color": col, "bold": bold, "italic": italic, "text": ""}
+            fmt.update(fx)
+            self.canvas.text_edit_started.emit(fmt)
+        except Exception:
+            pass
+        finally:
+            self._syncing_fmt = False
+
+    # ── Selected text box (not being edited): format the whole box ──────────────────────────────
+
+    def _overlay_extent(self, ov: dict) -> tuple[float, float, float]:
+        """(width, height, first-line ascent) of a text overlay in PDF points, honouring per-run sizes."""
+        c = self.canvas
+        base_size = float(ov.get("size") or ov.get("font_size") or 12.0)
+        flags = int(ov.get("flags", 0) or 0)
+        font = ov.get("font", "Helvetica")
+        base_b, base_i = bool(flags & 16), bool(flags & 2)
+        text = ov.get("new_text") if ov.get("type") == "text_edit" else ov.get("text")
+        text = text if text is not None else (ov.get("text") or "")
+        runs = ov.get("runs")
+        if runs:
+            lines: list[list[dict]] = [[]]
+            for run in runs:
+                parts = str(run.get("text", "")).split("\n")
+                for k, part in enumerate(parts):
+                    if k > 0:
+                        lines.append([])
+                    if part:
+                        lines[-1].append(dict(run, text=part))
+        else:
+            lines = [[{"text": ln}] for ln in str(text).split("\n")]
+        max_w, asc0 = 0.0, 0.0
+        for li, line in enumerate(lines):
+            w = 0.0
+            for run in line:
+                rf = build_canvas_qfont(
+                    c, font, float(run.get("size") or base_size), 1.0,
+                    bool(run.get("bold", base_b)), bool(run.get("italic", base_i)),
+                )
+                fm = QFontMetricsF(rf)
+                w += fm.horizontalAdvance(run["text"])
+                if li == 0:
+                    asc0 = max(asc0, fm.ascent())
+            max_w = max(max_w, w)
+        if asc0 <= 0:
+            asc0 = QFontMetricsF(build_canvas_qfont(c, font, base_size, 1.0, base_b, base_i)).ascent()
+        step = float(ov.get("line_step") or 0) or base_size * 1.2
+        return max(20.0, max_w), max(12.0, step * max(1, len(lines))), asc0
+
+    def _update_overlay_format(self, attr, font, size, color, bold, italic, effects) -> None:
+        c = self.canvas
+        idx = c._selected_overlay_idx
+        if not (0 <= idx < len(c._overlays)):
+            return
+        ov = c._overlays[idx]
+        if ov.get("type") not in ("text", "text_edit") or ov.get("_deleted"):
+            return
+        from app.editor.canvas_overlay1 import snapshot_overlay
+        before = snapshot_overlay(ov)
+        was_untouched = bool(ov.get("_existing") and not ov.get("_dirty"))
+        attrs = set(self._FMT_ATTRS) | {"effects"} if attr is None else {attr}
+        flags = int(ov.get("flags", 0) or 0)
+        old_size = float(ov.get("size") or ov.get("font_size") or size)
+
+        if "font" in attrs:
+            ov["font"] = font
+            if ov.get("type") == "text_edit":
+                ov["_font_changed"] = True
+        if "size" in attrs:
+            ov["size"] = size
+            if ov.get("type") == "text_edit":
+                ov["font_size"] = size
+            if ov.get("line_step") and old_size > 0:
+                ov["line_step"] = float(ov["line_step"]) * size / old_size
+            if ov.get("runs"):
+                ov["runs"] = [{k: v for k, v in r.items() if k != "size"} for r in ov["runs"]]
+        if "bold" in attrs:
+            flags = (flags | 16) if bold else (flags & ~16)
+            if ov.get("runs"):
+                ov["runs"] = [dict(r, bold=bool(bold)) for r in ov["runs"]]
+        if "italic" in attrs:
+            flags = (flags | 2) if italic else (flags & ~2)
+            if ov.get("runs"):
+                ov["runs"] = [dict(r, italic=bool(italic)) for r in ov["runs"]]
+        ov["flags"] = flags
+        if "color" in attrs:
+            ov["color"] = color
+            if ov.get("runs"):
+                ov["runs"] = [dict(r, color=color) for r in ov["runs"]]
+        if effects is not None and ("effects" in attrs or attr is None):
+            for k in _EFFECT_KEYS:
+                if k in ("has_cloud", "cloud_enabled", "has_stroke"):
+                    if k in effects:
+                        ov[k] = effects[k]
+                    continue
+                if k in effects:
+                    ov[k] = effects[k]
+                else:
+                    ov.pop(k, None)
+        if ov.get("type") == "text_edit" and attrs & {"size", "bold", "italic", "color", "effects"}:
+            ov["_font_changed"] = True
+
+        # Keep the selection frame glued to the text after a size / font / weight change.
+        if attrs & {"font", "size", "bold", "italic"}:
+            try:
+                w, h_, asc = self._overlay_extent(ov)
+                if ov.get("type") == "text" and ov.get("point") is not None:
+                    px, py = float(ov["point"].x), float(ov["point"].y)
+                    ov["rect"] = fitz.Rect(px, py - asc, px + w, py - asc + h_)
+                elif ov.get("type") == "text_edit" and ov.get("bbox"):
+                    ob = ov["bbox"]
+                    ov["bbox"] = [ob[0], ob[1], max(ob[2], ob[0] + w), max(ob[3], ob[1] + h_)]
+            except Exception:
+                pass
+
+        if was_untouched:
+            ov["_dirty"] = True
+            c.overlay_committed.emit(ov)
+        else:
+            c.overlay_transformed.emit(ov, before)
+        if was_untouched or ov.get("_z_back"):
+            c.refresh_pages({ov.get("page", 0)})
+        c.overlay_changed.emit()
+        c.update()
+
+    def _style_inline_insert(self, preserve_runs: bool = True, rescale_only: bool = False):
         z = self.canvas._zoom or 1.0
         bold = bool(self.insert_flags & 16)
         italic = bool(self.insert_flags & 2)
@@ -637,10 +937,10 @@ class CanvasInlineTextManager:
         pal = self.edit.palette()
         pal.setColor(QPalette.ColorRole.Base, Qt.GlobalColor.transparent)
         self.edit.setPalette(pal)
-        self.edit.apply_uniform_style(fnt, qcol, preserve_runs=preserve_runs)
+        self.edit.apply_uniform_style(fnt, qcol, preserve_runs=preserve_runs, rescale_only=rescale_only)
         self._apply_viewport_effects(self.insert_effects)
 
-    def _style_inline_edit(self, span: dict, preserve_runs: bool = True):
+    def _style_inline_edit(self, span: dict, preserve_runs: bool = True, rescale_only: bool = False):
         bb = span["bbox"]
         sz = float(span.get("font_size") or span.get("size") or 0)
         if sz <= 0:
@@ -659,15 +959,15 @@ class CanvasInlineTextManager:
         pal = self.edit.palette()
         pal.setColor(QPalette.ColorRole.Base, Qt.GlobalColor.transparent if is_added_overlay else QColor("#FFFFFF"))
         self.edit.setPalette(pal)
-        self.edit.apply_uniform_style(fnt, qcol, preserve_runs=preserve_runs)
+        self.edit.apply_uniform_style(fnt, qcol, preserve_runs=preserve_runs, rescale_only=rescale_only)
         self._apply_viewport_effects(span)
 
     def restyle_for_zoom(self):
         """Re-apply the editor font at the current zoom so open text scales with the page."""
         if self.mode == "insert":
-            self._style_inline_insert(preserve_runs=True)
+            self._style_inline_insert(preserve_runs=True, rescale_only=True)
         elif self.mode == "edit" and self.span is not None:
-            self._style_inline_edit(self.span, preserve_runs=True)
+            self._style_inline_edit(self.span, preserve_runs=True, rescale_only=True)
 
     def reposition(self):
         c = self.canvas
@@ -762,10 +1062,15 @@ class CanvasInlineTextManager:
             if (mode == "edit" and span is not None)
             else int(iflags)
         )
+        if mode == "edit" and span is not None:
+            _bsz = float(span.get("font_size") or span.get("size") or 0)
+        else:
+            _bsz = float(isize or 0)
         raw_runs = self.edit.extract_runs(
             default_color=base_color_tuple,
             default_bold=bool(base_flags & 16),
             default_italic=bool(base_flags & 2),
+            default_size=_bsz,
         )
         if len(raw_runs) > 1:
             runs_to_store: list[dict] | None = raw_runs

@@ -219,8 +219,9 @@ class PdfEditCanvas(CanvasModesMixin, CanvasOverlayOpsMixin, CanvasViewMixin, QW
         bold: bool,
         italic: bool,
         effects: dict | None = None,
+        attr: str | None = None,
     ):
-        self._inline_mgr.update_format(font, size, color, bold, italic, effects=effects)
+        self._inline_mgr.update_format(font, size, color, bold, italic, effects=effects, attr=attr)
 
     def _commit_inline(self):
         self._inline_mgr.commit()
@@ -279,6 +280,17 @@ class PdfEditCanvas(CanvasModesMixin, CanvasOverlayOpsMixin, CanvasViewMixin, QW
             and self._selected_overlay_idx >= 0
         ):
             if self.ungroup_selected_overlay():
+                e.accept()
+                return
+        if (
+            e.key() == Qt.Key.Key_V
+            and (e.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            and not (e.modifiers() & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ShiftModifier))
+        ):
+            from app.editor.canvas_events_helpers import _find_tab_editar
+            tab = _find_tab_editar(self)
+            if tab is not None and hasattr(tab, "paste_from_clipboard"):
+                tab.paste_from_clipboard()
                 e.accept()
                 return
         self._event_handler.handle_key_press(e)

@@ -335,6 +335,23 @@ class TabModesActionsMixin(_Base):
         if hasattr(self, "_sync_thumbnails"):
             self._sync_thumbnails({page_idx})
 
+    def _place_format_box(self, idx: int) -> None:
+        """Show the shared font/size/color/bold/italic box in Text mode and in Select mode."""
+        box = getattr(self, "_fmt_box", None)
+        if box is None:
+            return
+        host = None
+        if idx == _MODE_SELECT:
+            host = getattr(self, "_fmt_host_select", None)
+        elif idx == _MODE_TEXT:
+            host = getattr(self, "_fmt_host_text", None)
+        if host is not None and host.indexOf(box) < 0:
+            for other in (getattr(self, "_fmt_host_text", None), getattr(self, "_fmt_host_select", None)):
+                if other is not None and other is not host:
+                    other.removeWidget(box)
+            host.addWidget(box)
+            box.show()
+
     def _on_mode_btn(self, btn: QPushButton):
         idx = self._mode_btn_idx.get(id(btn), 0)
         self._mode_idx = idx
@@ -356,6 +373,7 @@ class TabModesActionsMixin(_Base):
                     "background:#FFFFFF; border:1px solid #D1D5DB; color:#555555; border-radius:6px;"
                 )
         self._opt_stack.setCurrentIndex(idx)
+        self._place_format_box(idx)
         if idx == _MODE_FORMS:
             tip = t("editor.forms.undo_unavailable")
             self._btn_undo.setToolTip(tip)

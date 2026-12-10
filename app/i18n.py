@@ -41,6 +41,13 @@ _CONFIG_PATH, _SIGNATURE_PATH = _resolve_config_paths()
 
 _SIG_I18N = {
     "en": {
+        "edit.paste_image": "Paste Image",
+        "edit.paste_image.btn": "Paste image from clipboard (Ctrl+V)",
+        "edit.paste_image.none": "No image found on the clipboard. Copy an image or take a screenshot first.",
+        "edit.paste_image.no_pdf": "Open a PDF first.",
+        "edit.paste_image.failed": "Could not read the clipboard image.",
+        "edit.paste_image.done": "Pasted {n} image(s) - drag to move, drag the corner handles to resize.",
+        "edit.paste_image.hint": "Tip: press Ctrl+V to paste an image from the clipboard onto the page.",
         "viewer.add_signature": "Add Signature",
         "edit.signature.saved_tab": "My Signatures",
         "edit.signature.new_tab": "Create / Import",
@@ -57,6 +64,13 @@ _SIG_I18N = {
         "edit.hint.highlight_rect": "Drag across any area to draw a highlight rectangle box.",
     },
     "pt": {
+        "edit.paste_image": "Colar Imagem",
+        "edit.paste_image.btn": "Colar imagem da área de transferência (Ctrl+V)",
+        "edit.paste_image.none": "Nenhuma imagem na área de transferência. Copie uma imagem ou faça uma captura de ecrã primeiro.",
+        "edit.paste_image.no_pdf": "Abra primeiro um PDF.",
+        "edit.paste_image.failed": "Não foi possível ler a imagem da área de transferência.",
+        "edit.paste_image.done": "{n} imagem(ns) colada(s) - arraste para mover, arraste os cantos para redimensionar.",
+        "edit.paste_image.hint": "Dica: prima Ctrl+V para colar uma imagem da área de transferência na página.",
         "viewer.add_signature": "Adicionar Assinatura",
         "edit.signature.saved_tab": "Minhas Assinaturas",
         "edit.signature.new_tab": "Criar / Importar",
@@ -73,6 +87,13 @@ _SIG_I18N = {
         "edit.hint.highlight_rect": "Arraste para desenhar uma caixa retangular de realce.",
     },
     "es": {
+        "edit.paste_image": "Pegar imagen",
+        "edit.paste_image.btn": "Pegar imagen del portapapeles (Ctrl+V)",
+        "edit.paste_image.none": "No hay ninguna imagen en el portapapeles. Copia una imagen o haz una captura primero.",
+        "edit.paste_image.no_pdf": "Abre primero un PDF.",
+        "edit.paste_image.failed": "No se pudo leer la imagen del portapapeles.",
+        "edit.paste_image.done": "{n} imagen(es) pegada(s): arrastra para mover, arrastra las esquinas para cambiar el tamaño.",
+        "edit.paste_image.hint": "Consejo: pulsa Ctrl+V para pegar una imagen del portapapeles en la página.",
         "viewer.add_signature": "Añadir Firma",
         "edit.signature.saved_tab": "Mis Firmas",
         "edit.signature.new_tab": "Crear / Importar",
@@ -89,6 +110,13 @@ _SIG_I18N = {
         "edit.hint.highlight_rect": "Arrastre para dibujar un cuadro rectangular de resaltado.",
     },
     "fr": {
+        "edit.paste_image": "Coller l'image",
+        "edit.paste_image.btn": "Coller l'image du presse-papiers (Ctrl+V)",
+        "edit.paste_image.none": "Aucune image dans le presse-papiers. Copiez une image ou faites une capture d'écran d'abord.",
+        "edit.paste_image.no_pdf": "Ouvrez d'abord un PDF.",
+        "edit.paste_image.failed": "Impossible de lire l'image du presse-papiers.",
+        "edit.paste_image.done": "{n} image(s) collée(s) - faites glisser pour déplacer, tirez sur les coins pour redimensionner.",
+        "edit.paste_image.hint": "Astuce : appuyez sur Ctrl+V pour coller une image du presse-papiers sur la page.",
         "viewer.add_signature": "Ajouter une signature",
         "edit.signature.saved_tab": "Mes signatures",
         "edit.signature.new_tab": "Créer / Importer",
@@ -105,6 +133,13 @@ _SIG_I18N = {
         "edit.hint.highlight_rect": "Glissez sur une zone pour dessiner un rectangle de surlignage.",
     },
     "de": {
+        "edit.paste_image": "Bild einfügen",
+        "edit.paste_image.btn": "Bild aus der Zwischenablage einfügen (Strg+V)",
+        "edit.paste_image.none": "Kein Bild in der Zwischenablage. Kopieren Sie zuerst ein Bild oder erstellen Sie einen Screenshot.",
+        "edit.paste_image.no_pdf": "Öffnen Sie zuerst ein PDF.",
+        "edit.paste_image.failed": "Das Bild aus der Zwischenablage konnte nicht gelesen werden.",
+        "edit.paste_image.done": "{n} Bild(er) eingefügt - zum Verschieben ziehen, an den Ecken zur Größenänderung ziehen.",
+        "edit.paste_image.hint": "Tipp: Mit Strg+V ein Bild aus der Zwischenablage auf die Seite einfügen.",
         "viewer.add_signature": "Signatur hinzufügen",
         "edit.signature.saved_tab": "Meine Signaturen",
         "edit.signature.new_tab": "Erstellen / Importieren",
@@ -121,6 +156,13 @@ _SIG_I18N = {
         "edit.hint.highlight_rect": "Über einen Bereich ziehen, um ein Markierungsrechteck zu zeichnen.",
     },
     "zh": {
+        "edit.paste_image": "粘贴图片",
+        "edit.paste_image.btn": "从剪贴板粘贴图片 (Ctrl+V)",
+        "edit.paste_image.none": "剪贴板中没有图片。请先复制图片或截图。",
+        "edit.paste_image.no_pdf": "请先打开 PDF。",
+        "edit.paste_image.failed": "无法读取剪贴板中的图片。",
+        "edit.paste_image.done": "已粘贴 {n} 张图片 - 拖动可移动，拖动角点可调整大小。",
+        "edit.paste_image.hint": "提示：按 Ctrl+V 可将剪贴板中的图片粘贴到页面上。",
         "viewer.add_signature": "添加签名",
         "edit.signature.saved_tab": "我的签名",
         "edit.signature.new_tab": "创建 / 导入",
@@ -137,6 +179,13 @@ _SIG_I18N = {
         "edit.hint.highlight_rect": "在任意区域拖动以绘制矩形高亮框。",
     },
     "it": {
+        "edit.paste_image": "Incolla immagine",
+        "edit.paste_image.btn": "Incolla immagine dagli appunti (Ctrl+V)",
+        "edit.paste_image.none": "Nessuna immagine negli appunti. Copia prima un'immagine o fai uno screenshot.",
+        "edit.paste_image.no_pdf": "Apri prima un PDF.",
+        "edit.paste_image.failed": "Impossibile leggere l'immagine dagli appunti.",
+        "edit.paste_image.done": "{n} immagine/i incollata/e - trascina per spostare, trascina gli angoli per ridimensionare.",
+        "edit.paste_image.hint": "Suggerimento: premi Ctrl+V per incollare sulla pagina un'immagine dagli appunti.",
         "viewer.add_signature": "Aggiungi firma",
         "edit.signature.saved_tab": "Le mie firme",
         "edit.signature.new_tab": "Crea / Importa",
@@ -153,6 +202,13 @@ _SIG_I18N = {
         "edit.hint.highlight_rect": "Trascina su un'area per disegnare un rettangolo di evidenziazione.",
     },
     "nl": {
+        "edit.paste_image": "Afbeelding plakken",
+        "edit.paste_image.btn": "Afbeelding van klembord plakken (Ctrl+V)",
+        "edit.paste_image.none": "Geen afbeelding op het klembord. Kopieer eerst een afbeelding of maak een schermafbeelding.",
+        "edit.paste_image.no_pdf": "Open eerst een PDF.",
+        "edit.paste_image.failed": "De afbeelding op het klembord kon niet worden gelezen.",
+        "edit.paste_image.done": "{n} afbeelding(en) geplakt - sleep om te verplaatsen, sleep de hoeken om het formaat te wijzigen.",
+        "edit.paste_image.hint": "Tip: druk op Ctrl+V om een afbeelding van het klembord op de pagina te plakken.",
         "viewer.add_signature": "Handtekening toevoegen",
         "edit.signature.saved_tab": "Mijn handtekeningen",
         "edit.signature.new_tab": "Maken / Importeren",
@@ -326,10 +382,14 @@ def available_languages() -> list[str]:
 
 
 def t(key: str, **kwargs) -> str:
-    """Get translated string by key. Supports format kwargs."""
+    """Get translated string by key. Supports format kwargs and an optional ``default=`` fallback
+    (used instead of showing the raw key when no translation exists)."""
+    default = kwargs.pop("default", None)
     val = _TRANSLATIONS.get(_LANG, {}).get(key)
     if val is None:
-        val = _TRANSLATIONS.get("en", {}).get(key, key)
+        val = _TRANSLATIONS.get("en", {}).get(key)
+    if val is None:
+        val = default if default is not None else key
     if kwargs:
         try:
             return val.format(**kwargs)

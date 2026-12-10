@@ -1,0 +1,28 @@
+Paste images from the clipboard (Windows + Linux)
+=================================================
+Extract this zip over your MrCoopersPDF folder (same folder structure, say yes to overwrite).
+
+Use (Edit tab, any mode):
+  * Ctrl+V                 - paste a screenshot / copied image / copied image file onto the page
+  * Right-click > Paste Image
+  * Image mode > "Paste Image" button
+The image appears as a normal image object, already selected: drag it to move, drag the corner
+handles to resize, Ctrl +/- to scale, right-click for rotate / flip / opacity / arrange / duplicate,
+Del to delete, Ctrl+Z to undo. It is written into the PDF on Save.
+
+Placement: under the mouse pointer if it is over the page, otherwise the centre of the visible area.
+Tools that block moving objects (Draw, Highlight, Redact, Note, Forms, Add-Text) switch to Select.
+
+Clipboard sources handled: screenshots / "Copy image" bitmaps, copied image files (Explorer, Nautilus,
+Dolphin, Thunar), a copied image path, inline HTML data-URI images; on Linux it falls back to
+wl-paste / xclip if Qt cannot see the image.
+
+Files
+  NEW      app/editor/clipboard_image.py     clipboard reading + temp PNG storage
+  NEW      app/editor/tab_actions_paste.py   paste logic, Ctrl+V shortcut, placement
+  CHANGED  app/editor/tab_actions.py         registers the new mixin
+  CHANGED  app/editor/tab.py                 installs the Ctrl+V shortcut
+  CHANGED  app/editor/tab_ui.py              "Paste Image" button + hint in Image mode
+  CHANGED  app/editor/canvas.py              Ctrl+V fallback on the canvas
+  CHANGED  app/editor/canvas_events_menu.py  right-click "Paste Image"
+  CHANGED  app/i18n.py                       new strings (en, pt, es, fr, de, zh, it, nl)

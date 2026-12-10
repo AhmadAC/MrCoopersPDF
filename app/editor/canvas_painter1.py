@@ -54,6 +54,8 @@ def _draw_text_with_runs(
     opacity: float = 1.0,
 ) -> None:
     dev = p.device()
+    # PDF-point size of the box; per-run "size" values are scaled relative to it.
+    base_size = float((effects or {}).get("size") or (effects or {}).get("font_size") or 0)
     if line_step is None or line_step <= 0:
         fm = QFontMetricsF(base_font, dev) if dev is not None else QFontMetricsF(base_font)
         line_step = fm.lineSpacing()
@@ -73,6 +75,8 @@ def _draw_text_with_runs(
             if not rt:
                 continue
             rf = QFont(base_font)
+            if run.get("size") and base_size > 0:
+                rf.setPointSizeF(max(0.5, base_font.pointSizeF() * float(run["size"]) / base_size))
             if "bold" in run:
                 rf.setBold(bool(run["bold"]))
             if "italic" in run:

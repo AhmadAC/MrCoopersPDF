@@ -516,6 +516,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
             sc_app = QShortcut(QKeySequence(seq), self, fn)
             sc_app.setContext(Qt.ShortcutContext.ApplicationShortcut)
 
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Paste), self, self._on_global_paste)
         QShortcut(QKeySequence("Ctrl+O"), self, self._open_pdf)
         sc_hist = QShortcut(QKeySequence("Ctrl+H"), self, self._show_recent_files_menu)
         sc_hist.setContext(Qt.ShortcutContext.WindowShortcut)
@@ -587,6 +588,41 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
             tool_idx = digit - 1
             if 0 <= tool_idx < len(NAV_ITEMS):
                 self._activate_tool(tool_idx)
+
+    def _on_global_paste(self):
+        """Ctrl+V: paste a clipboard image / text onto the PDF; from the Viewer this jumps into Edit mode first."""
+        from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit
+        fw = QApplication.focusWidget()
+        if isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+            return
+        if isinstance(fw, QComboBox) and fw.isEditable():
+            return
+        viewer = getattr(self, "_viewer", None)
+        edit_idx = self._edit_tool_idx()
+        if self._current_tool not in (-1, edit_idx):
+            return
+
+        from app.viewer.panel_page_ops import has_cut_pages
+        if self._current_tool == -1 and has_cut_pages():
+            if viewer and viewer.current_path() and hasattr(viewer, "_paste_pages"):
+                pages = viewer._thumbnails.selected_pages() if hasattr(viewer, "_thumbnails") else [0]
+                viewer._paste_pages(pages)
+            return
+
+        cb = QApplication.clipboard()
+        md = cb.mimeData() if cb is not None else None
+        if md is None:
+            return
+        from app.editor.clipboard_image import clipboard_has_image
+        if not (clipboard_has_image() or (md.hasText() and md.text().strip())):
+            return
+        if self._current_tool == -1:
+            if not (viewer and viewer.current_path()):
+                return
+            self._open_tool_by_name(t("nav.edit"))
+        edit_w: Any = self._get_or_create_tool(edit_idx)
+        if edit_w is not None and hasattr(edit_w, "paste_from_clipboard"):
+            edit_w.paste_from_clipboard()
 
     def _open_selection_pane(self):
         """Open the Selection Pane inspector for the active PDF in Edit mode."""

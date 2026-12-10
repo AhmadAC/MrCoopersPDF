@@ -184,6 +184,7 @@ class TabEditar(TabNavMixin, TabDocumentMixin, TabActionsMixin, QWidget):
         self._history = TabHistoryManager(self)
         setup_editor_ui(self)
         install_editor_view_memory(self)
+        self._install_paste_shortcut()
 
         self._canvas.rect_selected.connect(self._on_rect)
         self._canvas.text_highlight_selected.connect(self._on_text_highlight_selected)

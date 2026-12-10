@@ -29,6 +29,7 @@ from app.utils import (
     SVG_FONT,
     SVG_HIGHLIGHTER,
     SVG_MOVE,
+    SVG_PASTE,
     SVG_PEN,
     SVG_PLUS_CIRCLE,
     SVG_ROTATE_LEFT,
@@ -302,6 +303,12 @@ class CanvasContextMenuMixin:
         act_edit_obj = menu.addAction(svg_icon(SVG_MOVE, color=ACCENT, size=15), "Edit Object")
         act_edit_obj.setToolTip("Select the picture / drawing under the cursor so it can be moved, resized or deleted")
         act_edit_obj.triggered.connect(lambda _=False: _edit_object_here())
+
+        from app.editor.clipboard_image import clipboard_has_image
+        act_paste_img = menu.addAction(svg_icon(SVG_PASTE, color=ACCENT, size=15), t("btn.paste", default="Paste") + "\tCtrl+V")
+        act_paste_img.setEnabled(tab is not None and tab.can_paste_from_clipboard())
+        if tab is not None:
+            act_paste_img.triggered.connect(lambda _=False, p=QPoint(pos): tab.paste_from_clipboard(p))
 
         menu.addSeparator()
 

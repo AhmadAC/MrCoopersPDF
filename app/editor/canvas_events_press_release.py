@@ -49,11 +49,14 @@ class CanvasPressReleaseMixin:
             )
         else:
             col = (0.0, 0.0, 0.0)
-        c.text_edit_started.emit({
+        from app.editor.canvas_text1 import _EFFECT_KEYS
+        fmt = {
             "font": fn, "size": sz, "color": col,
             "bold": bool(flags & 16), "italic": bool(flags & 2),
             "text": ov.get("new_text", ov.get("text", "")),
-        })
+        }
+        fmt.update({k: ov[k] for k in _EFFECT_KEYS if k in ov})
+        c.text_edit_started.emit(fmt)
 
     def _begin_inline_edit_for_overlay(self, ov: dict) -> None:
         c = self.canvas

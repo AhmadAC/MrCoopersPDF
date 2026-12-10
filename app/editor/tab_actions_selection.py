@@ -373,6 +373,11 @@ class TabSelectionActionsMixin(_Base):
             self._last_selected_page = page_idx
             self._last_selected_rect = pdf_rect
             self._last_selected_original_text = text
+            if text:
+                _ctr = fitz.Point((pdf_rect.x0 + pdf_rect.x1) / 2.0, (pdf_rect.y0 + pdf_rect.y1) / 2.0)
+                _hit = self._canvas.get_span_at(page_idx, _ctr, max_dist=12.0)
+                if _hit:
+                    self._sync_format_from_span(_hit)
             if hasattr(self._canvas, "_active_sel_rect"):
                 self._canvas._active_sel_rect = fitz.Rect(pdf_rect)
                 self._canvas._active_sel_page = page_idx
@@ -520,6 +525,7 @@ class TabSelectionActionsMixin(_Base):
                     clipboard = QApplication.clipboard()
                     if clipboard:
                         clipboard.setText(txt)
+                self._sync_format_from_span(hit)
                 self._status(f"Selected: {txt[:30]}")
             else:
                 if hasattr(self._canvas, "_active_sel_rect"):

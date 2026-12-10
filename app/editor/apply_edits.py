@@ -635,8 +635,9 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
                         r_fontname, r_fontfile, r_probe, r_emb = _resolve_fitz_font(fitz, font_req, r_bold, r_italic)
                         if r_emb:
                             embedded_font = True
+                        r_sz = float(run.get("size") or sz)
                         r_kw: dict = {
-                            "fontsize": sz,
+                            "fontsize": r_sz,
                             "color": _color_value_to_rgb(run.get("color", e.get("color", (0, 0, 0)))),
                             "fontname": r_fontname,
                             "fill_opacity": op,
@@ -653,7 +654,7 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
                                 pg.insert_text(fitz.Point(cur_x + dx, cur_y + dy), rt, **s_kw)
 
                         pg.insert_text(fitz.Point(cur_x, cur_y), rt, **r_kw)
-                        cur_x += r_probe.text_length(rt, fontsize=sz)
+                        cur_x += r_probe.text_length(rt, fontsize=r_sz)
             else:
                 fontname, fontfile_arg, _f_probe, is_emb = _resolve_fitz_font(fitz, font_req, is_bold, is_italic)
                 if is_emb:
