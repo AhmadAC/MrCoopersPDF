@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from typing import TYPE_CHECKING, Any
 
 import fitz
@@ -47,6 +49,12 @@ _CASCADE_PT = 18.0           # offset between several images pasted in one go
 _TEXT_INPUTS = (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)
 
 
+def pdbg(msg: str) -> None:
+    """Verbose paste tracing to the console (set MRCOOPERS_PASTE_DEBUG=0 to silence)."""
+    if os.environ.get("MRCOOPERS_PASTE_DEBUG", "1") != "0":
+        print(f"[paste] {msg}", file=sys.stderr, flush=True)
+
+
 class TabPasteActionsMixin(_Base):
     """Ctrl+V / context-menu 'Paste Image' for the edit tab."""
 
@@ -66,14 +74,8 @@ class TabPasteActionsMixin(_Base):
     # ── Setup ────────────────────────────────────────────────────────────
 
     def _install_paste_shortcut(self) -> None:
-        """Ctrl+V over the page area (canvas + its scroll area). Text boxes keep their normal paste."""
-        host = getattr(self, "_canvas_scroll", None) or getattr(self, "_canvas", None)
-        if host is None:
-            return
-        sc = QShortcut(QKeySequence(QKeySequence.StandardKey.Paste), host)
-        sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        sc.activated.connect(self._on_paste_shortcut)
-        self._paste_shortcut = sc
+        """No-op: global Ctrl+V paste is managed by MainWindow to avoid ambiguous QShortcut conflicts."""
+        self._paste_shortcut = None
 
     def _on_paste_shortcut(self) -> None:
         fw = QApplication.focusWidget()
@@ -84,6 +86,12 @@ class TabPasteActionsMixin(_Base):
         self.paste_from_clipboard()
 
     # ── Public API ───────────────────────────────────────────────────────
+
+    def set_options_pane_visible(self, visible: bool) -> None:
+        """Show / collapse the right-hand Edit options pane (the page canvas then uses the full width)."""
+        pane = getattr(self, "_ctrl_scroll", None)
+        if pane is not None:
+            pane.setVisible(bool(visible))
 
     def clipboard_has_image(self) -> bool:
         return clipboard_has_image()
@@ -98,10 +106,16 @@ class TabPasteActionsMixin(_Base):
 
     def paste_from_clipboard(self, canvas_pos: QPoint | None = None) -> bool:
         """Ctrl+V: an image on the clipboard becomes a picture object, otherwise clipboard text becomes a text box."""
+        cb = QApplication.clipboard()
+        md = cb.mimeData() if cb is not None else None
+        pdbg(f"paste_from_clipboard: formats={list(md.formats()) if md is not None else None}")
         if self.clipboard_has_image() and self.paste_image_from_clipboard(canvas_pos):
             return True
         if self.clipboard_has_text():
-            return self.paste_text_from_clipboard(canvas_pos)
+            ok = self.paste_text_from_clipboard(canvas_pos)
+            pdbg(f"text: result={ok}; overlays now {len(self._canvas._overlays)}")
+            return ok
+        pdbg("nothing pasteable on the clipboard")
         self._status(t("edit.paste_image.none"))
         return False
 
@@ -122,8 +136,10 @@ class TabPasteActionsMixin(_Base):
         z = c._zoom or 1.0
         pr = doc[page_idx].rect
         size = float(self._text_size.value())
-        x = min(max(0.0, lx / z), max(0.0, pr.width - 60.0))
-        y = min(max(0.0, ly / z), max(0.0, pr.height - size * 2))
+        x, y = self._unstack(page_idx, lx / z, ly / z, use_center=False)
+        x = min(max(0.0, x), max(0.0, pr.width - 60.0))
+        y = min(max(0.0, y), max(0.0, pr.height - size * 2))
+        pdbg(f"text: {len(txt)} chars, page={page_idx}, anchor=({anchor.x()},{anchor.y()}) -> pdf ({x:.0f},{y:.0f})")
         n_before = len(c._overlays)
         c.begin_inline_text_insert(
             page_idx, fitz.Point(x, y), size, self._text_color.color_tuple(), self._text_font.currentText(),
@@ -156,13 +172,16 @@ class TabPasteActionsMixin(_Base):
 
         items = read_clipboard_images()
         if not items:
+            pdbg("image: clipboard holds no readable image")
             self._status(t("edit.paste_image.none"))
             return False
 
         anchor = canvas_pos if canvas_pos is not None else self._paste_anchor()
         page_idx, lx, ly = c._page_and_local(anchor.x(), anchor.y())
         z = c._zoom or 1.0
-        center = fitz.Point(lx / z, ly / z)
+        cx0, cy0 = self._unstack(page_idx, lx / z, ly / z, use_center=True)
+        center = fitz.Point(cx0, cy0)
+        pdbg(f"image: {len(items)} item(s), page={page_idx}, anchor=({anchor.x()},{anchor.y()}) -> pdf ({cx0:.0f},{cy0:.0f}), zoom={z:.2f}")
 
         added: list[dict] = []
         pages_touched: set[int] = set()
@@ -181,6 +200,7 @@ class TabPasteActionsMixin(_Base):
             return False
 
         self._finish_paste(page_idx, added[-1], pages_touched)
+        pdbg(f"image: pasted {len(added)}; overlays now {len(c._overlays)}; selected idx {c._selected_overlay_idx}; rect {tuple(round(v) for v in added[-1]['rect'])}")
         self._status(t("edit.paste_image.done", n=len(added)))
         return True
 
@@ -205,6 +225,28 @@ class TabPasteActionsMixin(_Base):
             self._sync_thumbnails(pages)
 
     # ── Internals ────────────────────────────────────────────────────────
+
+    def _unstack(self, page_idx: int, x: float, y: float, use_center: bool) -> tuple[float, float]:
+        """Shift (x, y) down-right while another object already sits exactly there, so repeated pastes
+        at an unmoved cursor fan out instead of piling up invisibly on top of each other."""
+        step = _CASCADE_PT
+        for _ in range(40):
+            clash = False
+            for ov in self._canvas._overlays:
+                if ov.get("page") != page_idx or ov.get("_deleted") or ov.get("type") not in ("image", "text", "signature"):
+                    continue
+                r = ov.get("rect")
+                if r is None:
+                    continue
+                ox, oy = ((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0) if use_center else (r.x0, r.y0)
+                if abs(ox - x) < 14.0 and abs(oy - y) < 14.0:
+                    clash = True
+                    break
+            if not clash:
+                break
+            x += step
+            y += step
+        return x, y
 
     def _paste_blocks_object_move(self) -> bool:
         mode = getattr(self, "_mode_idx", _MODE_SELECT)

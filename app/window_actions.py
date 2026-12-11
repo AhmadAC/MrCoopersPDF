@@ -507,8 +507,6 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
             self._sb_color_busy = False
 
             def _on_message_changed(shown: str) -> None:
-                # The status bar re-shows its widgets when a message is cleared; don't let a stale
-                # color message reappear.
                 if not shown and not self._sb_color_busy and isValid(box):
                     box.hide()
 
@@ -840,3 +838,51 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
         pres = getattr(self, "_presentation", None)
         if pres is not None and isValid(pres):
             pres.update_theme(self._dark_mode)
+
+    def _on_global_paste(self, force: bool = False):
+        """Ctrl+V: paste a clipboard image / text onto the PDF; from the Viewer this jumps into Edit mode first."""
+        from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit
+        from app.editor.tab_actions_paste import pdbg
+        fw = QApplication.focusWidget()
+        edit_idx = self._edit_tool_idx()
+        pdbg(f"Ctrl+V: focus={type(fw).__name__}, tool={self._current_tool} (edit={edit_idx}), force={force}")
+        if not force and isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+            pdbg("ignored: a text field has focus (normal text paste)")
+            return
+        if isinstance(fw, QComboBox) and fw.isEditable():
+            pdbg("ignored: editable combo box has focus")
+            return
+        viewer = getattr(self, "_viewer", None)
+        if self._current_tool not in (-1, edit_idx):
+            pdbg("ignored: another tool is active")
+            return
+
+        from app.viewer.panel_page_ops import has_cut_pages
+        from app.editor.clipboard_image import clipboard_has_image
+        if self._current_tool == -1 and has_cut_pages() and not clipboard_has_image():
+            if viewer and viewer.current_path() and hasattr(viewer, "_paste_pages"):
+                pages = viewer._thumbnails.selected_pages() if hasattr(viewer, "_thumbnails") else [0]
+                viewer._paste_pages(pages)
+            return
+
+        cb = QApplication.clipboard()
+        md = cb.mimeData() if cb is not None else None
+        if md is None:
+            return
+        if not (clipboard_has_image() or (md.hasText() and md.text().strip())):
+            pdbg(f"ignored: clipboard has no image/text (formats={list(md.formats())})")
+            return
+        if self._current_tool == -1:
+            if not (viewer and viewer.current_path()):
+                pdbg("ignored: no PDF open")
+                return
+            self._open_tool_by_name(t("nav.edit"))
+            self._paste_opened_edit = True
+            QApplication.processEvents()
+        edit_w: Any = self._get_or_create_tool(edit_idx)
+        if edit_w is not None and hasattr(edit_w, "paste_from_clipboard"):
+            came_from_viewer = self._current_tool == edit_idx and getattr(self, "_paste_opened_edit", False)
+            if hasattr(edit_w, "set_options_pane_visible") and came_from_viewer:
+                edit_w.set_options_pane_visible(False)
+            self._paste_opened_edit = False
+            edit_w.paste_from_clipboard()

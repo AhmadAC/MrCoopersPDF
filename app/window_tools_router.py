@@ -110,6 +110,10 @@ class WindowToolsRouterMixin(_Base):
             if callable(fn):
                 fn(path)
 
+        pane_fn = getattr(widget, "set_options_pane_visible", None)
+        if callable(pane_fn):
+            pane_fn(True)  # a normal visit to the Edit tool always shows its options pane
+
         compact_fn = getattr(widget, "set_compact_mode", None)
         if callable(compact_fn):
             compact_fn(bool(path), path or "")

@@ -309,6 +309,11 @@ class CanvasContextMenuMixin:
         act_paste_img.setEnabled(tab is not None and tab.can_paste_from_clipboard())
         if tab is not None:
             act_paste_img.triggered.connect(lambda _=False, p=QPoint(pos): tab.paste_from_clipboard(p))
+            pane = getattr(tab, "_ctrl_scroll", None)
+            if pane is not None:
+                show = not pane.isVisible()
+                act_pane = menu.addAction(t("edit.panel.show", default="Show Edit Panel") if show else t("edit.panel.hide", default="Hide Edit Panel"))
+                act_pane.triggered.connect(lambda _=False, s=show: tab.set_options_pane_visible(s))
 
         menu.addSeparator()
 

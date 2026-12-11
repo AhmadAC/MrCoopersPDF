@@ -7,13 +7,14 @@ import json
 import os
 from typing import Any, cast
 
-from PySide6.QtCore import QModelIndex, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QModelIndex, QObject, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit,
+    QApplication, QFrame, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSplitter,
     QStackedWidget, QStatusBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 )
@@ -136,6 +137,52 @@ class NavItemDelegate(QStyledItemDelegate):
                 painter.drawPixmap(icon_rect, icon)
 
         painter.restore()
+
+
+class _PasteKeyFilter(QObject):
+    """Global event filter on QApplication ensuring Ctrl+V consistently pastes clipboard content
+    (images, text, or cut pages) every time without fail, while preserving normal text paste
+    inside active text editing controls."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self._win = win
+
+    def eventFilter(self, obj, event):
+        try:
+            if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_V:
+                mods = event.modifiers()
+                if (mods & Qt.KeyboardModifier.ControlModifier) and not (
+                    mods & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)
+                ):
+                    if not self._win.isActiveWindow():
+                        return False
+
+                    fw = QApplication.focusWidget()
+
+                    # If an editable text widget has focus:
+                    if isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+                        md = QApplication.clipboard().mimeData()
+                        has_img = md is not None and md.hasImage()
+                        has_txt = md is not None and bool(md.hasText() and md.text().strip())
+                        # If clipboard holds an image and no text, text fields cannot paste it,
+                        # so paste the image directly onto the active PDF page.
+                        if has_img and not has_txt:
+                            self._win._on_global_paste(force=True)
+                            return True
+                        # Otherwise allow the focused text widget to perform its native text paste.
+                        return False
+
+                    if isinstance(fw, QComboBox) and fw.isEditable():
+                        return False
+
+                    # Focus is on canvas, scroll area, thumbnail, button, or general window:
+                    # Always paste onto the PDF.
+                    self._win._on_global_paste(force=True)
+                    return True
+        except Exception:
+            pass
+        return False
 
 
 class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QMainWindow):
@@ -517,6 +564,8 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
             sc_app.setContext(Qt.ShortcutContext.ApplicationShortcut)
 
         QShortcut(QKeySequence(QKeySequence.StandardKey.Paste), self, self._on_global_paste)
+        self._paste_key_filter = _PasteKeyFilter(self)
+        QApplication.instance().installEventFilter(self._paste_key_filter)
         QShortcut(QKeySequence("Ctrl+O"), self, self._open_pdf)
         sc_hist = QShortcut(QKeySequence("Ctrl+H"), self, self._show_recent_files_menu)
         sc_hist.setContext(Qt.ShortcutContext.WindowShortcut)
@@ -571,8 +620,6 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
             if callable(apply_fn) and apply_fn(digit):
                 return
 
-        # Viewer: while the rectangle highlighter is active, Ctrl+1..0 recolor it
-        # (instead of switching tools / resetting zoom).
         viewer_canvas = getattr(self._viewer, "_canvas", None) if getattr(self, "_viewer", None) else None
         if (
             viewer_canvas is not None
@@ -589,21 +636,27 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
             if 0 <= tool_idx < len(NAV_ITEMS):
                 self._activate_tool(tool_idx)
 
-    def _on_global_paste(self):
+    def _on_global_paste(self, force: bool = False):
         """Ctrl+V: paste a clipboard image / text onto the PDF; from the Viewer this jumps into Edit mode first."""
         from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit
+        from app.editor.tab_actions_paste import pdbg
         fw = QApplication.focusWidget()
-        if isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+        edit_idx = self._edit_tool_idx()
+        pdbg(f"Ctrl+V: focus={type(fw).__name__}, tool={self._current_tool} (edit={edit_idx}), force={force}")
+        if not force and isinstance(fw, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+            pdbg("ignored: a text field has focus (normal text paste)")
             return
         if isinstance(fw, QComboBox) and fw.isEditable():
+            pdbg("ignored: editable combo box has focus")
             return
         viewer = getattr(self, "_viewer", None)
-        edit_idx = self._edit_tool_idx()
         if self._current_tool not in (-1, edit_idx):
+            pdbg("ignored: another tool is active")
             return
 
         from app.viewer.panel_page_ops import has_cut_pages
-        if self._current_tool == -1 and has_cut_pages():
+        from app.editor.clipboard_image import clipboard_has_image
+        if self._current_tool == -1 and has_cut_pages() and not clipboard_has_image():
             if viewer and viewer.current_path() and hasattr(viewer, "_paste_pages"):
                 pages = viewer._thumbnails.selected_pages() if hasattr(viewer, "_thumbnails") else [0]
                 viewer._paste_pages(pages)
@@ -613,15 +666,22 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         md = cb.mimeData() if cb is not None else None
         if md is None:
             return
-        from app.editor.clipboard_image import clipboard_has_image
         if not (clipboard_has_image() or (md.hasText() and md.text().strip())):
+            pdbg(f"ignored: clipboard has no image/text (formats={list(md.formats())})")
             return
         if self._current_tool == -1:
             if not (viewer and viewer.current_path()):
+                pdbg("ignored: no PDF open")
                 return
             self._open_tool_by_name(t("nav.edit"))
+            self._paste_opened_edit = True
+            QApplication.processEvents()
         edit_w: Any = self._get_or_create_tool(edit_idx)
         if edit_w is not None and hasattr(edit_w, "paste_from_clipboard"):
+            came_from_viewer = self._current_tool == edit_idx and getattr(self, "_paste_opened_edit", False)
+            if hasattr(edit_w, "set_options_pane_visible") and came_from_viewer:
+                edit_w.set_options_pane_visible(False)
+            self._paste_opened_edit = False
             edit_w.paste_from_clipboard()
 
     def _open_selection_pane(self):
@@ -981,8 +1041,6 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         super().keyPressEvent(event)
 
     def closeEvent(self, event):
-        # No "save changes?" dialog: unsaved work is written to 0_Recovery/unsaved-<m>-<d>-<yyyy>.pdf
-        # and recovery files older than a week are deleted (see app/recovery.py).
         try:
             from app.recovery import purge_old_recovery, save_session_to_recovery
             save_session_to_recovery(self)

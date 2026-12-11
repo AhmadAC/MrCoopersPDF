@@ -175,7 +175,11 @@ def _draw_selection_box(p: QPainter, qr: QRect, handle_size: int = 8, draw_handl
     if is_locked:
         p.setPen(QPen(QColor("#F59E0B"), 1.8, Qt.PenStyle.DashDotLine))
     else:
-        p.setPen(QPen(QColor(ACCENT), 1.5, Qt.PenStyle.DashLine))
+        # Solid blue outline with a thin white halo so it stands out on any page colour (even a white picture).
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor("#FFFFFF"), 4.0))
+        p.drawRect(qr)
+        p.setPen(QPen(QColor(ACCENT), 2.0, Qt.PenStyle.SolidLine))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawRect(qr)
 
