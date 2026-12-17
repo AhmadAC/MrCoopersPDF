@@ -1,3 +1,5 @@
+
+
 # MrCoopersPDF.py
 import argparse
 import ctypes
@@ -28,7 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtGui import QFileOpenEvent, QIcon, QImageReader
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -171,6 +173,8 @@ from app.styles import STYLE, STYLE_LIGHT
 from app.utils import _make_palette, setup_logging
 from app.window import MainWindow
 
+_SUPPORTED_CLI_EXTS = (".pdf", ".html", ".htm", ".xhtml")
+
 
 class MrCoopersPDFApplication(QApplication):
     """Custom QApplication subclass to handle operating system file open events."""
@@ -211,7 +215,7 @@ def _clean_and_resolve_path(raw_path: str) -> str:
 
 
 def _open_file_in_window(window: MainWindow, file_path: str) -> bool:
-    """Safely loads a PDF file into MainWindow using available loader methods."""
+    """Safely loads a PDF or HTML file into MainWindow using available loader methods."""
     if not os.path.isfile(file_path):
         return False
 
@@ -309,8 +313,8 @@ def _parse_args(argv: list[str]) -> list[str]:
     parser.add_argument(
         "files",
         nargs="*",
-        metavar="PDF",
-        help="One or more PDF files to open. Each file opens in its own tab.",
+        metavar="FILE",
+        help="One or more PDF or HTML files to open.",
     )
     parser.add_argument(
         "-v",
@@ -325,7 +329,7 @@ def _parse_args(argv: list[str]) -> list[str]:
     for extra in unknown:
         if extra and not extra.startswith("-"):
             extracted_files.append(extra)
-        elif extra and (extra.lower().endswith(".pdf") or os.path.isfile(extra)):
+        elif extra and (extra.lower().endswith(_SUPPORTED_CLI_EXTS) or os.path.isfile(extra)):
             extracted_files.append(extra)
 
     return extracted_files
@@ -344,18 +348,18 @@ def main():
 
     # Resolve all incoming file arguments to absolute paths immediately
     raw_files = _parse_args(sys.argv[1:])
-    pdf_files: list[str] = []
+    input_files: list[str] = []
     for f in raw_files:
         clean_p = _clean_and_resolve_path(f)
-        if os.path.isfile(clean_p) and clean_p.lower().endswith(".pdf"):
-            pdf_files.append(clean_p)
+        if os.path.isfile(clean_p) and clean_p.lower().endswith(_SUPPORTED_CLI_EXTS):
+            input_files.append(clean_p)
 
     # If another instance is running, pass the files and exit
-    if pdf_files:
+    if input_files:
         try:
             from app.single_instance import send_to_existing
 
-            if send_to_existing(pdf_files):
+            if send_to_existing(input_files):
                 sys.exit(0)
         except Exception as exc:
             logging.getLogger(__name__).warning("Single-instance check failed: %s", exc)
@@ -367,6 +371,8 @@ def main():
         pass
 
     QImageReader.setAllocationLimit(0)
+    # Required before QApplication creation when QtWebEngineWidgets is lazily imported later
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)
     app = MrCoopersPDFApplication(sys.argv)
     app.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, False)
 
@@ -406,9 +412,14 @@ def main():
 
     window.showMaximized()
 
-    # Open all target files in tabs
-    for file_path in pdf_files:
-        _open_file_in_window(window, file_path)
+    # Open all target files (PDFs in tabs, HTML files in maximized HTML to PDF Studio)
+    if input_files:
+        QTimer.singleShot(
+            0,
+            lambda files=list(input_files): [
+                _open_file_in_window(window, fp) for fp in files
+            ],
+        )
 
     sys.exit(app.exec())
 

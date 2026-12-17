@@ -1,3 +1,4 @@
+
 # app/window_actions.py
 """MrCoopersPDF – WindowActionsMixin facade: navigation, themes, titlebar formatting, unsaved dirty indicators, presentation mode, reset, and viewer UI interactions."""
 
@@ -106,6 +107,7 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
         _toc_top_btn: QPushButton
         _night_top_btn: QPushButton
         _presentation: PresentationWidget | SplitPresentationWidget | None
+        _html_studio_dlg: Any
         _dark_mode: bool
         _qapp: QApplication
         _workspace_bar: WorkspaceBar
@@ -838,6 +840,9 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
         pres = getattr(self, "_presentation", None)
         if pres is not None and isValid(pres):
             pres.update_theme(self._dark_mode)
+        html_dlg = getattr(self, "_html_studio_dlg", None)
+        if html_dlg is not None and isValid(html_dlg):
+            html_dlg.update_theme(self._dark_mode)
 
     def _on_global_paste(self, force: bool = False):
         """Ctrl+V: paste a clipboard image / text onto the PDF; from the Viewer this jumps into Edit mode first."""
@@ -886,3 +891,4 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
                 edit_w.set_options_pane_visible(False)
             self._paste_opened_edit = False
             edit_w.paste_from_clipboard()
+

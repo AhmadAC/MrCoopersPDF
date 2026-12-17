@@ -1,3 +1,6 @@
+
+### app/constants.py
+
 """MrCoopersPDF – design system constants (colours / theme)."""
 
 import os as _os
@@ -9,12 +12,12 @@ GITHUB_REPO = "nelsonduarte/MrCoopersPDF"
 # Unified open filter allowing all files and supported conversion types
 OPEN_ALL_FILES_FILTER = (
     "All Files (*);;"
-    "All Supported Files (*.pdf *.docx *.doc *.pptx *.ppt *.xlsx *.xls *.txt *.md *.markdown *.html *.htm *.epub *.png *.jpg *.jpeg *.bmp *.tiff *.webp *.gif);;"
+    "All Supported Files (*.pdf *.docx *.doc *.pptx *.ppt *.xlsx *.xls *.txt *.md *.markdown *.html *.htm *.xhtml *.epub *.png *.jpg *.jpeg *.bmp *.tiff *.webp *.gif);;"
     "PDF Files (*.pdf);;"
     "Office Documents (*.docx *.pptx *.xlsx);;"
     "Images (*.png *.jpg *.jpeg *.bmp *.tiff *.webp *.gif);;"
     "Text & Markdown (*.txt *.md *.markdown);;"
-    "HTML & eBooks (*.html *.htm *.epub)"
+    "HTML & eBooks (*.html *.htm *.xhtml *.epub)"
 )
 
 # PyperPoint Dark Theme Palette
@@ -46,3 +49,4 @@ _LN  = "#F2F4F7"
 _LO  = "#D1D5DB"
 _LP  = "#1A2B28"
 _LQ  = "#555555"
+

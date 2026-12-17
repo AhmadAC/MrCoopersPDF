@@ -1,3 +1,4 @@
+
 # app/viewer/panel_nav.py
 """MrCoopersPDF – Navigation, TOC generation, recent files, and theme rendering with SVG icons."""
 from __future__ import annotations
@@ -555,6 +556,12 @@ class PanelNavMixin(_Base):
 
         path = resolved
 
+        if not _is_history_step and path.lower().endswith((".html", ".htm", ".xhtml")):
+            win: Any = self.window()
+            if win and hasattr(win, "_load_and_track"):
+                win._load_and_track(path)
+                return
+
         is_pdf_format = path.lower().endswith(".pdf")
         if not is_pdf_format:
             try:
@@ -572,9 +579,9 @@ class PanelNavMixin(_Base):
                 self._history_temp_files.add(temp_pdf)
                 orig_path = self._original_doc_path or path
                 self._original_doc_path = orig_path
-                win: Any = self.window()
-                if win and hasattr(win, "_pipeline_state"):
-                    win._pipeline_state[id(self)] = {
+                win_conv: Any = self.window()
+                if win_conv and hasattr(win_conv, "_pipeline_state"):
+                    win_conv._pipeline_state[id(self)] = {
                         "original_path": orig_path,
                         "temp_path": temp_pdf,
                     }

@@ -1,8 +1,10 @@
+
 # app/window_tabs.py
-"""MrCoopersPDF – Tab management, clean side-by-side split screen without header offsets, unsaved edit checks, and multi-viewer window mixin."""
+"""MrCoopersPDF – Tab management, clean side-by-side split screen without header offsets, unsaved edit checks, HTML Studio integration, and multi-viewer window mixin."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import sys
@@ -34,6 +36,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from app.constants import ACCENT, TEXT_PRI, _LP, _LQ
 from app.i18n import add_recent_file, t
@@ -73,6 +76,8 @@ else:
     _Base = object
 
 __all__ = ["_ViewerTabBar", "WindowTabsMixin"]
+
+_HTML_EXTS = (".html", ".htm", ".xhtml")
 
 _TAB_CLOSE_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
 <path d="M5.75 5.75l6.5 6.5M12.25 5.75l-6.5 6.5" fill="none" stroke="{color}" stroke-width="1.5" stroke-linecap="round"/>
@@ -933,10 +938,139 @@ class WindowTabsMixin(_Base):
         elif act_delete_disk and chosen == act_delete_disk:
             delete_tab_file_from_disk(self, tab_idx, viewer)
 
+    def _open_html_studio(self, html_path: str = "") -> None:
+        """Open the HTML to PDF Studio dialog maximized, optionally pre-loaded with html_path."""
+        try:
+            from app.tools.html_pdf_studio import HtmlToPdfDialog
+        except ImportError as exc:
+            QMessageBox.critical(
+                self,
+                t("msg.missing_dep"),
+                f"HTML to PDF Studio requires QtWebEngine and QtPdf:\n\n{exc}",
+            )
+            return
+
+        existing = getattr(self, "_html_studio_dlg", None)
+        if existing is not None and isValid(existing):
+            if html_path:
+                existing.load_html_file(html_path)
+            existing.update_theme(getattr(self, "_dark_mode", True))
+            existing.showMaximized()
+            existing.raise_()
+            existing.activateWindow()
+            return
+
+        dlg = HtmlToPdfDialog(
+            html_path=html_path,
+            dark_mode=getattr(self, "_dark_mode", True),
+            parent=self,
+        )
+        dlg.before_write_pdf.connect(self._on_html_studio_before_write)
+        dlg.open_pdf_in_editor.connect(self._on_html_studio_open_pdf)
+        dlg.destroyed.connect(
+            lambda _=None, d=dlg: setattr(self, "_html_studio_dlg", None)
+            if getattr(self, "_html_studio_dlg", None) is d
+            else None
+        )
+        self._html_studio_dlg = dlg
+        dlg.showMaximized()
+        dlg.raise_()
+        dlg.activateWindow()
+        QTimer.singleShot(
+            0,
+            lambda d=dlg: (
+                d.showMaximized(),
+                d.raise_(),
+                d.activateWindow(),
+            )
+            if isValid(d)
+            else None,
+        )
+
+    def _on_html_studio_before_write(self, out_path: str) -> None:
+        """Release any open viewer/editor handles referencing out_path prior to atomic overwrite."""
+        if not out_path:
+            return
+        norm_target = os.path.normcase(os.path.normpath(os.path.abspath(out_path)))
+        for v in getattr(self, "_viewers", []):
+            curr_p = v.current_path() if hasattr(v, "current_path") else ""
+            if curr_p and os.path.normcase(os.path.normpath(os.path.abspath(curr_p))) == norm_target:
+                v._canvas.close_doc()
+                doc = getattr(v, "_fitz_doc", None)
+                if doc is not None:
+                    with contextlib.suppress(Exception):
+                        if not getattr(doc, "is_closed", False):
+                            doc.close()
+                    v._fitz_doc = None
+                v._thumbnails._stop_all_workers()
+                if hasattr(self, "_cleanup_pipeline"):
+                    self._cleanup_pipeline(id(v))
+
+        edit_idx = self._edit_tool_idx() if hasattr(self, "_edit_tool_idx") else -1
+        if 0 <= edit_idx < self.stack.count():
+            edit_w: Any = self.stack.widget(edit_idx)
+            if edit_w is not None and not getattr(edit_w, "_is_lazy_placeholder", False):
+                ed_path = getattr(edit_w, "_doc_path", None)
+                if ed_path and os.path.normcase(os.path.normpath(os.path.abspath(ed_path))) == norm_target:
+                    with contextlib.suppress(Exception):
+                        edit_w._canvas.release_doc()
+
+    def _on_html_studio_open_pdf(self, pdf_path: str) -> None:
+        """Load or reload an exported PDF from HTML to PDF Studio directly inside MrCoopersPDF."""
+        if not pdf_path or not os.path.isfile(pdf_path):
+            return
+        norm_path = os.path.normpath(os.path.abspath(pdf_path))
+        norm_key = os.path.normcase(norm_path)
+
+        reloaded = False
+        for i, v in enumerate(self._viewers):
+            orig_p = getattr(v, "_original_doc_path", "")
+            curr_p = v.current_path()
+            if (orig_p and os.path.normcase(os.path.normpath(os.path.abspath(orig_p))) == norm_key) or (
+                curr_p and os.path.normcase(os.path.normpath(os.path.abspath(curr_p))) == norm_key
+            ):
+                if hasattr(self, "_cleanup_pipeline"):
+                    self._cleanup_pipeline(id(v))
+                self._tab_bar.setCurrentIndex(i)
+                v.load(norm_path)
+                v._original_doc_path = norm_path
+                add_recent_file(norm_path)
+                self._tab_bar.setTabText(i, os.path.basename(norm_path))
+                self._tab_bar.setTabToolTip(i, norm_path)
+                self._update_tab_bar_visibility()
+                if hasattr(self, "_update_page_nav"):
+                    self._update_page_nav()
+                if getattr(self, "_current_tool", -1) >= 0:
+                    tool_w = self.stack.widget(self._current_tool)
+                    fn = getattr(tool_w, "auto_load", None)
+                    if callable(fn):
+                        fn(norm_path)
+                reloaded = True
+                break
+
+        if not reloaded:
+            self._load_and_track(norm_path)
+
+        if self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        self._set_status(f"Opened {os.path.basename(norm_path)}")
+
     def _load_and_track(self, path: str) -> PdfViewerPanel | None:
         if not path or not os.path.isfile(path):
             return None
         norm_path = os.path.normpath(os.path.abspath(path))
+
+        if norm_path.lower().endswith(_HTML_EXTS):
+            add_recent_file(norm_path)
+            for v in getattr(self, "_viewers", []):
+                ref = getattr(v, "_refresh_recents", None)
+                if callable(ref):
+                    with contextlib.suppress(Exception):
+                        ref()
+            self._open_html_studio(norm_path)
+            return None
 
         for i, v in enumerate(self._viewers):
             orig_p = getattr(v, "_original_doc_path", "")

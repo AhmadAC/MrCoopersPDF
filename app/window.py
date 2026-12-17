@@ -1,5 +1,6 @@
+
 # app/window.py
-"""MrCoopersPDF – MainWindow: application main window facade with Split Screen, Alt+P Command Palette, History, and Selection Pane integration."""
+"""MrCoopersPDF – MainWindow: application main window facade with Split Screen, Alt+P Command Palette, History, HTML Studio, and Selection Pane integration."""
 
 from __future__ import annotations
 
@@ -200,6 +201,8 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
                 self.setWindowIcon(QIcon(_svg))
         self.resize(1220, 700)
         self.setMinimumSize(480, 360)
+
+        self._html_studio_dlg = None
 
         self._sb = QStatusBar()
         self.setStatusBar(self._sb)
@@ -698,6 +701,13 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         """Build actions list and present the Alt+P Command Palette."""
         commands: list[dict[str, Any]] = [
             {
+                "name": "HTML to PDF Studio (Convert HTML with Live Preview & Columns)",
+                "category": "Convert",
+                "action": lambda: self._open_html_studio(),
+                "shortcut": "",
+                "icon": svg_for_name("fa5s.file-code", ACCENT, 18),
+            },
+            {
                 "name": "Split Screen (Side-by-Side View)",
                 "category": "View",
                 "action": self._toggle_split_screen,
@@ -1041,6 +1051,9 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         super().keyPressEvent(event)
 
     def closeEvent(self, event):
+        html_dlg = getattr(self, "_html_studio_dlg", None)
+        if html_dlg is not None and isValid(html_dlg):
+            html_dlg.close()
         try:
             from app.recovery import purge_old_recovery, save_session_to_recovery
             save_session_to_recovery(self)
