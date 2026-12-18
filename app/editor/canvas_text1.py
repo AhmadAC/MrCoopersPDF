@@ -1374,6 +1374,11 @@ class CanvasInlineTextManager:
                     edit[k] = ieffects[k]
             if runs_to_store:
                 edit["runs"] = runs_to_store
+            import logging as _lg
+            _lg.getLogger("presentation.debug").info(
+                "[EDIT] text inserted: page=%s point=%s rect=%s size=%s font=%r line_step=%s runs=%s text=%r",
+                page_idx, edit.get("point"), edit.get("rect"), edit.get("size"), edit.get("font"),
+                edit.get("line_step"), edit.get("runs"), new_text)
             self.canvas.text_inserted.emit(page_idx, edit)
 
     def cancel(self):

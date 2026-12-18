@@ -204,9 +204,12 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
         self._doc = fitz.open(self._path)
         if self._password and self._doc.needs_pass:
             self._doc.authenticate(self._password)
+        _log.info("[PRES] widget init: path=%r pages=%d edit_tab=%s", self._path, self._doc.page_count,
+                  type(self._edit_tab).__name__ if self._edit_tab is not None else None)
 
         if self._edit_tab is not None:
             user_pending = getattr(self._edit_tab, "_user_pending", [])
+            _log.info("[PRES] widget init: user_pending=%d", len(user_pending))
             if user_pending:
                 self._apply_edit_mode_overlays(user_pending)
 
@@ -478,6 +481,9 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
             qi = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888).copy()
             qp = QPixmap.fromImage(qi)
             qp.setDevicePixelRatio(dpr)
+            _log.info("[PRES] render: page=%d page.rect=%s rot=%s zoom=%.4f dpr=%.2f rz=%.4f pix=%dx%d n=%d",
+                      self._current, page.rect, rot, zoom, dpr, rz, pix.width, pix.height, pix.n)
+            self._paint_fallback_texts(qp, page, zoom, rot)
             self._pixmap = qp
 
             pw = eff_w * zoom
@@ -655,6 +661,12 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
     def keyPressEvent(self, e):
         key = e.key()
         modifiers = e.modifiers()
+
+        if key == Qt.Key.Key_1 and (modifiers & Qt.KeyboardModifier.AltModifier) and not self._embedded:
+            _log.info("[PRES] Alt+1 pressed inside presentation -> closing")
+            self.close()
+            e.accept()
+            return
 
         if self._overlay._active_box is not None:
             self._overlay.keyPressEvent(e)
@@ -861,43 +873,211 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
         self._update_counter()
         QTimer.singleShot(0, lambda: self._render(transition=False) if isValid(self) else None)
 
-    def _apply_edit_mode_overlays(self, user_pending: list) -> None:
-        """Draw the Edit-mode additions into the presentation copy of the PDF.
-
-        If applying everything at once fails, retry edit by edit (and, for text, with plain formatting)
-        so one bad item can never make all added text vanish from the slideshow.
-        """
-        from app.editor.apply_edits import apply_pending_edits
-
+    # ------------------------------------------------------------------ Edit-mode overlays -> presentation copy
+    def _reopen_clean_doc(self) -> None:
         try:
-            apply_pending_edits(self._doc, [dict(e) for e in user_pending])
-            return
-        except Exception:
-            _log.exception("Failed to apply pending Edit Mode overlays; retrying one by one")
-
-        # The failed bulk attempt may have half-modified the document: start again from a clean copy.
-        try:
-            self._doc.close()
+            if self._doc is not None:
+                self._doc.close()
         except Exception:
             pass
         self._doc = fitz.open(self._path)
         if self._password and self._doc.needs_pass:
             self._doc.authenticate(self._password)
+        _log.info("[PRES] reopened clean doc: path=%r pages=%d", self._path, self._doc.page_count)
 
-        for e in user_pending:
+    @staticmethod
+    def _text_edit_probe_rect(e: dict) -> "fitz.Rect | None":
+        """Area of the page that a pending text item should end up painted in (padded)."""
+        try:
+            r = fitz.Rect(e["rect"]) if e.get("rect") else None
+            if r is None and e.get("point") is not None:
+                pt = e["point"]
+                sz = float(e.get("size", 12) or 12)
+                r = fitz.Rect(pt.x, pt.y - sz, pt.x + sz * 6, pt.y + sz * 0.4)
+            if r is None:
+                return None
+            return fitz.Rect(r.x0 - 6, r.y0 - 6, r.x1 + 6, r.y1 + 6)
+        except Exception:
+            _log.exception("[PRES] could not compute probe rect for %r", e)
+            return None
+
+    def _probe_pixels(self, page_idx: int, rect: "fitz.Rect") -> bytes:
+        pg = self._doc[page_idx]
+        clip = fitz.Rect(rect) & pg.rect
+        if clip.is_empty:
+            return b""
+        pix = pg.get_pixmap(matrix=fitz.Matrix(3, 3), clip=clip, alpha=False)
+        return bytes(pix.samples)
+
+    @staticmethod
+    def _count_diff(a: bytes, b: bytes) -> int:
+        if not a or not b or len(a) != len(b):
+            return -1
+        return sum(1 for x, y in zip(a, b) if x != y)
+
+    def _log_text_diagnostics(self, tag: str, e: dict, pg_idx: int) -> None:
+        """Verbose dump of what the page actually contains around a text item (spans, colours, origins)."""
+        try:
+            pg = self._doc[pg_idx]
+            _log.info("[PRES] %s diag: page=%d rect=%s mediabox=%s cropbox=%s rotation=%s", tag, pg_idx,
+                      pg.rect, pg.mediabox, pg.cropbox, pg.rotation)
+            first = (str(e.get("text", "")).split("\n") or [""])[0].strip()
+            for blk in pg.get_text("dict").get("blocks", []):
+                for ln in blk.get("lines", []):
+                    for sp in ln.get("spans", []):
+                        if first and first in sp.get("text", ""):
+                            _log.info("[PRES] %s diag: span text=%r font=%r size=%.2f color=#%06x origin=%s bbox=%s flags=%s",
+                                      tag, sp.get("text"), sp.get("font"), sp.get("size", 0), sp.get("color", 0),
+                                      sp.get("origin"), sp.get("bbox"), sp.get("flags"))
+            for fi in pg.get_fonts(full=True):
+                _log.info("[PRES] %s diag: page font xref=%s ext=%s type=%s basefont=%r refname=%r", tag, fi[0], fi[1], fi[2], fi[3], fi[4])
+        except Exception:
+            _log.exception("[PRES] diagnostics failed")
+
+    def _apply_edit_mode_overlays(self, user_pending: list) -> None:
+        """Draw the Edit-mode additions into the presentation copy of the PDF, then PROVE they are visible.
+
+        Stages (each is verified by rendering the text area before/after and comparing pixels):
+          1. apply everything as-is
+          2. if a text item is invisible: re-apply with the plain built-in font and no font subsetting
+          3. if still invisible: paint the text directly over the rendered slide (self._fallback_texts)
+        """
+        from app.editor.apply_edits import apply_pending_edits
+
+        self._fallback_texts = []
+        text_idx = [i for i, e in enumerate(user_pending) if e.get("type") == "text" and str(e.get("text", "")).strip()]
+        _log.info("[PRES] overlay apply: total=%d text_items=%d", len(user_pending), len(text_idx))
+
+        def _page_of(e: dict) -> int:
+            return min(max(0, int(e.get("page", 0))), self._doc.page_count - 1)
+
+        def _snapshot() -> dict:
+            snap = {}
+            for i in text_idx:
+                e = user_pending[i]
+                r = self._text_edit_probe_rect(e)
+                snap[i] = (r, self._probe_pixels(_page_of(e), r) if r is not None else b"")
+            return snap
+
+        def _verify(tag: str, before: dict) -> list[int]:
+            invisible: list[int] = []
+            for i in text_idx:
+                e = user_pending[i]
+                pg = _page_of(e)
+                r, pix_before = before[i]
+                pix_after = self._probe_pixels(pg, r) if r is not None else b""
+                diff = self._count_diff(pix_before, pix_after)
+                first = (str(e.get("text", "")).split("\n") or [""])[0].strip()
+                in_text = first in self._doc[pg].get_text()
+                visible = diff > 0
+                _log.info("[PRES] %s verify: item=%d page=%d text=%r in_text_layer=%s probe=%s changed_bytes=%d VISIBLE=%s",
+                          tag, i, pg, first, in_text, r, diff, visible)
+                if not visible:
+                    self._log_text_diagnostics(tag, e, pg)
+                    invisible.append(i)
+            return invisible
+
+        def _apply_all(items: list) -> bool:
             try:
-                apply_pending_edits(self._doc, [dict(e)])
-                continue
+                apply_pending_edits(self._doc, [dict(e) for e in items])
+                return True
             except Exception:
-                _log.exception("Edit Mode overlay failed (%s); retrying with plain text", e.get("type"))
-            if e.get("type") == "text":
-                plain = dict(e)
-                plain.pop("runs", None)
-                plain["font"] = "Helvetica"
+                _log.exception("[PRES] bulk apply of Edit Mode overlays failed")
+                return False
+
+        before = _snapshot()
+        ok = _apply_all(user_pending)
+        _log.info("[PRES] stage 1 (as-is) applied ok=%s", ok)
+
+        if ok:
+            invisible = _verify("stage1", before)
+            if not invisible:
+                return
+        else:
+            invisible = list(text_idx)
+            # retry edit by edit so one bad item cannot take the others down
+            self._reopen_clean_doc()
+            before = _snapshot()
+            for i, e in enumerate(user_pending):
                 try:
-                    apply_pending_edits(self._doc, [plain])
+                    apply_pending_edits(self._doc, [dict(e)])
+                    _log.info("[PRES] single apply OK: item=%d type=%s", i, e.get("type"))
                 except Exception:
-                    _log.exception("Edit Mode text overlay could not be drawn in presentation")
+                    _log.exception("[PRES] single apply FAILED: item=%d type=%s", i, e.get("type"))
+            invisible = _verify("stage1-single", before)
+            if not invisible:
+                return
+
+        # ---- stage 2: plain built-in font, no subsetting, no per-run formatting
+        _log.warning("[PRES] %d text item(s) invisible after stage 1 -> stage 2 (base-14 font, no subset)", len(invisible))
+        self._reopen_clean_doc()
+        stage2 = []
+        for i, e in enumerate(user_pending):
+            if i in invisible:
+                e2 = dict(e)
+                e2["_force_base14"] = True
+                e2["_skip_subset"] = True
+                if e2.get("runs"):
+                    e2["text"] = "".join(str(r.get("text", "")) for r in e2["runs"]) or e2.get("text", "")
+                    e2.pop("runs", None)
+                stage2.append(e2)
+            else:
+                stage2.append(e)
+        before = _snapshot()
+        ok2 = _apply_all(stage2)
+        _log.info("[PRES] stage 2 applied ok=%s", ok2)
+        still = _verify("stage2", before) if ok2 else list(invisible)
+        if not still:
+            return
+
+        # ---- stage 3: paint the text on the slide ourselves
+        _log.error("[PRES] %d text item(s) STILL invisible after stage 2 -> stage 3 (direct QPainter overlay)", len(still))
+        self._reopen_clean_doc()
+        rest = [e for i, e in enumerate(user_pending) if i not in still]
+        if rest:
+            _apply_all(rest)
+        for i in still:
+            self._fallback_texts.append(dict(user_pending[i]))
+            _log.info("[PRES] stage 3: queued direct paint for item=%d text=%r", i, user_pending[i].get("text"))
+
+    def _paint_fallback_texts(self, qp: QPixmap, page, zoom: float, rot: int) -> None:
+        """Last-resort: draw pending text straight onto the page pixmap (logical pixel coordinates)."""
+        items = [e for e in getattr(self, "_fallback_texts", []) if int(e.get("page", 0)) == self._current]
+        if not items:
+            return
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPainter, QFont, QFontMetricsF
+        _log.info("[PRES] direct paint: %d item(s) on page %d zoom=%.3f rot=%s", len(items), self._current, zoom, rot)
+        if rot:
+            _log.warning("[PRES] direct paint skipped: page rotation %s not supported by fallback", rot)
+            return
+        p = QPainter(qp)
+        try:
+            p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+            ox, oy = float(page.rect.x0), float(page.rect.y0)
+            for e in items:
+                size = float(e.get("size", 12) or 12)
+                flags = int(e.get("flags", 0) or 0)
+                font = QFont(str(e.get("font") or "Helvetica"))
+                font.setPixelSize(max(1, int(round(size * zoom))))
+                font.setBold(bool(flags & 16))
+                font.setItalic(bool(flags & 2))
+                p.setFont(font)
+                col = e.get("color", (0, 0, 0))
+                try:
+                    qcol = QColor.fromRgbF(float(col[0]), float(col[1]), float(col[2]))
+                except Exception:
+                    qcol = QColor(0, 0, 0)
+                p.setPen(qcol)
+                step = float(e.get("line_step") or size * 1.2)
+                pt = e["point"]
+                for li, line in enumerate(str(e.get("text", "")).split("\n")):
+                    x = (float(pt.x) - ox) * zoom
+                    y = (float(pt.y) - oy + li * step) * zoom
+                    _log.info("[PRES] direct paint: line=%d text=%r at px=(%.1f,%.1f)", li, line, x, y)
+                    p.drawText(QPointF(x, y), line)
+        finally:
+            p.end()
 
     def commit_and_cleanup(self) -> None:
         if getattr(self, "_cleaned_up", False):

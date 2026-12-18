@@ -561,7 +561,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
             ("Ctrl+|", self._toggle_split_screen),
             ("Alt+S", self._toggle_split_screen),
             ("F5", self._start_presentation),
-            ("Alt+1", self._start_presentation),
+            ("Alt+1", self._toggle_presentation),
             ("F11", self._toggle_fullscreen),
         ):
             sc_app = QShortcut(QKeySequence(seq), self, fn)

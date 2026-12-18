@@ -189,6 +189,10 @@ class SplitPresentationWidget(QWidget):
 
     def keyPressEvent(self, e):
         pane = self._active_pane()
+        if e.key() == Qt.Key.Key_1 and (e.modifiers() & Qt.KeyboardModifier.AltModifier):
+            self.close()
+            e.accept()
+            return
         if e.key() == Qt.Key.Key_F11:
             self.close()
             e.accept()

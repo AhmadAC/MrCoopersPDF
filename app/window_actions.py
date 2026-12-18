@@ -625,7 +625,24 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
         self._relayout_viewer()
         QTimer.singleShot(50, self._relayout_viewer)
 
+    def _toggle_presentation(self):
+        """Alt+1: close the running presentation if there is one, otherwise start one."""
+        _plog = logging.getLogger("presentation.debug")
+        pres = getattr(self, "_presentation", None)
+        running = pres is not None and isValid(pres) and pres.isVisible()
+        _plog.info("[PRES] _toggle_presentation: running=%s pres=%s", running, type(pres).__name__ if pres is not None else None)
+        if running:
+            try:
+                pres.close()
+            except Exception:
+                _plog.exception("[PRES] closing presentation via toggle failed")
+            return
+        self._start_presentation()
+
     def _start_presentation(self):
+        _plog = logging.getLogger("presentation.debug")
+        _plog.info("[PRES] _start_presentation called; split_active=%s current_tool=%s",
+                   getattr(self, "_split_active", False), getattr(self, "_current_tool", None))
         if getattr(self, "_split_active", False):
             v_left = getattr(self, "_left_viewer", None)
             if v_left is None and hasattr(self, "_viewer_stack"):
@@ -652,6 +669,8 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
         edit_idx = self._edit_tool_idx()
         in_edit_mode = (self._current_tool == edit_idx)
         edit_w: Any = self._get_or_create_tool(edit_idx) if in_edit_mode else None
+        _plog.info("[PRES] edit_idx=%s in_edit_mode=%s edit_w=%s doc_path=%r", edit_idx, in_edit_mode,
+                   type(edit_w).__name__, getattr(edit_w, "_doc_path", None))
 
         viewer = self._viewer
         pres_path = ""
@@ -674,6 +693,13 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
                 start_page = edit_canvas.page_at_y(sb.value()) if total_pages > 0 and sb else 0
 
                 user_pending = getattr(edit_w, "_user_pending", [])
+                _plog.info("[PRES] user_pending count=%d (all pending=%d)", len(user_pending),
+                           len(getattr(edit_w, "_pending", [])))
+                for _i, _e in enumerate(user_pending):
+                    _plog.info("[PRES]   pending[%d] type=%s page=%s point=%s rect=%s size=%s font=%r flags=%s "
+                               "line_step=%s runs=%s text=%r keys=%s", _i, _e.get("type"), _e.get("page"),
+                               _e.get("point"), _e.get("rect"), _e.get("size"), _e.get("font"), _e.get("flags"),
+                               _e.get("line_step"), _e.get("runs"), _e.get("text"), sorted(_e.keys()))
                 if user_pending and os.path.isfile(pres_path):
                     import fitz
                     from app.editor.apply_edits import apply_pending_edits
@@ -690,7 +716,10 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
                         doc.save(temp_pres_path, garbage=4, deflate=True)
                         pres_path = temp_pres_path
                         pres_password = ""
+                        _plog.info("[PRES] temp copy with edits saved: %s (text on p%d: %r)", temp_pres_path,
+                                   start_page, doc[min(start_page, len(doc) - 1)].get_text()[:200] if len(doc) else "")
                     except Exception:
+                        _plog.exception("[PRES] applying pending edits to temp copy FAILED")
                         if temp_pres_path and os.path.isfile(temp_pres_path):
                             with contextlib.suppress(Exception):
                                 os.unlink(temp_pres_path)
@@ -715,6 +744,8 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
             pres_password = getattr(viewer, "_pdf_password", "")
             edit_w = None
 
+        _plog.info("[PRES] creating PresentationWidget path=%r start_page=%s total=%s edit_tab=%s",
+                   pres_path, start_page, total_pages, type(edit_w).__name__ if edit_w is not None else None)
         try:
             pres = PresentationWidget(
                 pres_path,

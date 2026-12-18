@@ -374,8 +374,10 @@ def _apply_batched_redactions(pg, rect_bg_pairs: list[tuple], *, images: int, gr
             pg.apply_redactions()
 
 
-def _resolve_fitz_font(fitz, font_req: str, is_bold: bool, is_italic: bool):
-    ttf_path = find_system_font_file(font_req, bold=is_bold, italic=is_italic)
+def _resolve_fitz_font(fitz, font_req: str, is_bold: bool, is_italic: bool, force_base14: bool = False):
+    ttf_path = None if force_base14 else find_system_font_file(font_req, bold=is_bold, italic=is_italic)
+    _log.debug("[APPLY] _resolve_fitz_font req=%r bold=%s italic=%s force_base14=%s -> ttf=%r",
+               font_req, is_bold, is_italic, force_base14, ttf_path)
     if ttf_path and os.path.isfile(ttf_path):
         try:
             return "user_font", ttf_path, fitz.Font(fontfile=ttf_path), True
@@ -580,6 +582,14 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
             line_step = float(raw_ls) if (raw_ls and float(raw_ls) > 0) else (sz * 1.2)
             base_x = float(e["point"].x)
             base_y = float(e["point"].y)
+            _force14 = bool(e.get("_force_base14"))
+            _log.info(
+                "[APPLY] text insert: page=%d idx_rect=%s page.rect=%s mediabox=%s cropbox=%s page.rotation=%s "
+                "point=(%.2f,%.2f) size=%.2f font_req=%r flags=%d bold=%s italic=%s color_raw=%r opacity=%.3f "
+                "overlay=%s rot=%s flip=(%s,%s) has_runs=%s force_base14=%s text=%r",
+                p_idx, e.get("rect"), pg.rect, pg.mediabox, pg.cropbox, pg.rotation, base_x, base_y, sz,
+                font_req, flags, is_bold, is_italic, e.get("color"), op, overlay_flag, rot, flip_h, flip_v,
+                bool(e.get("runs")), _force14, str(e.get("text", ""))[:60])
 
             morph_arg = None
             if rot or flip_h or flip_v:
@@ -632,7 +642,7 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
                             continue
                         r_bold = bool(run.get("bold", is_bold))
                         r_italic = bool(run.get("italic", is_italic))
-                        r_fontname, r_fontfile, r_probe, r_emb = _resolve_fitz_font(fitz, font_req, r_bold, r_italic)
+                        r_fontname, r_fontfile, r_probe, r_emb = _resolve_fitz_font(fitz, font_req, r_bold, r_italic, _force14)
                         if r_emb:
                             embedded_font = True
                         r_sz = float(run.get("size") or sz)
@@ -672,7 +682,8 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
                             ul_shape.commit(overlay=overlay_flag)
                         cur_x += r_adv
             else:
-                fontname, fontfile_arg, _f_probe, is_emb = _resolve_fitz_font(fitz, font_req, is_bold, is_italic)
+                fontname, fontfile_arg, _f_probe, is_emb = _resolve_fitz_font(fitz, font_req, is_bold, is_italic, _force14)
+                _log.info("[APPLY] text font resolved: fontname=%r fontfile=%r embedded=%s", fontname, fontfile_arg, is_emb)
                 if is_emb:
                     embedded_font = True
                 color = _color_value_to_rgb(e.get("color", (0, 0, 0)))
@@ -697,7 +708,9 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
                         for dx, dy in stroke_offsets:
                             pg.insert_text(fitz.Point(target_pt.x + dx, target_pt.y + dy), line_txt, **s_kw)
 
-                    pg.insert_text(target_pt, line_txt, **kw)
+                    _rc = pg.insert_text(target_pt, line_txt, **kw)
+                    _log.info("[APPLY] insert_text line=%d at=%s -> returned %r (negative = text did not fit/was rejected)",
+                              li, target_pt, _rc)
 
         elif etype in ("image", "signature"):
             path = e.get("path", "")
@@ -770,7 +783,9 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
                 embedded_font = True
 
     result.embedded_font = embedded_font
-    if embedded_font:
+    _skip_subset = any(e.get("_skip_subset") for e in ordered_phase2)
+    _log.info("[APPLY] done: edits=%d embedded_font=%s skip_subset=%s", len(ordered_phase2), embedded_font, _skip_subset)
+    if embedded_font and not _skip_subset:
         try:
             doc.subset_fonts()
         except Exception:

@@ -1,5 +1,5 @@
 """Automatic session recovery: instead of asking "save changes?" when the app closes, unsaved work is
-written to <app folder>/0_Recovery/unsaved-<month>-<day>-<year>.pdf, and recovery files older than a week
+written to <parent of app folder>/0_mrcpdf_gen/unsaved-<month>-<day>-<year>.pdf, and recovery files older than a week
 are deleted automatically.
 
 Change RECOVERY_DIR / KEEP_DAYS below if you want a different folder or retention.
@@ -17,14 +17,43 @@ from pathlib import Path
 
 _log = logging.getLogger(__name__)
 
-RECOVERY_DIR_NAME = "0_Recovery"
-RECOVERY_DIR = str(Path(__file__).resolve().parent.parent / RECOVERY_DIR_NAME)
+# Generated files live OUTSIDE the codebase: <project>/app/recovery.py -> parents[2] is the folder that
+# contains the project folder (e.g. E:\2027\MrCooperSuite), so we get E:\2027\MrCooperSuite\0_mrcpdf_gen
+RECOVERY_DIR_NAME = "0_mrcpdf_gen"
+_PROJECT_DIR = Path(__file__).resolve().parent.parent
+RECOVERY_DIR = str(_PROJECT_DIR.parent / RECOVERY_DIR_NAME)
+_LEGACY_RECOVERY_DIR = str(_PROJECT_DIR / "0_Recovery")
 KEEP_DAYS = 7
 FILE_PREFIX = "unsaved"
 
 
+def _migrate_legacy_dir() -> None:
+    """One-time move of files from the old in-project 0_Recovery folder into the new folder."""
+    old = _LEGACY_RECOVERY_DIR
+    if not os.path.isdir(old):
+        return
+    _log.info("[RECOVERY] migrating legacy folder %s -> %s", old, RECOVERY_DIR)
+    os.makedirs(RECOVERY_DIR, exist_ok=True)
+    for name in os.listdir(old):
+        src = os.path.join(old, name)
+        dst = os.path.join(RECOVERY_DIR, name)
+        try:
+            if os.path.exists(dst):
+                base, ext = os.path.splitext(name)
+                dst = os.path.join(RECOVERY_DIR, f"{base}_migrated{ext}")
+            shutil.move(src, dst)
+            _log.info("[RECOVERY] moved %s -> %s", src, dst)
+        except OSError as exc:
+            _log.warning("[RECOVERY] could not move %s: %s", src, exc)
+    with contextlib.suppress(OSError):
+        os.rmdir(old)
+        _log.info("[RECOVERY] removed empty legacy folder %s", old)
+
+
 def recovery_dir() -> str:
     os.makedirs(RECOVERY_DIR, exist_ok=True)
+    _migrate_legacy_dir()
+    _log.debug("[RECOVERY] using folder %s", RECOVERY_DIR)
     return RECOVERY_DIR
 
 
