@@ -67,6 +67,7 @@ def _draw_text_with_runs(
 
     # Pre-layout every run segment into (cur_y, rx, rf, r_qcol, rt)
     laid_out: list[tuple[float, float, QFont, QColor, str]] = []
+    underlines: list[tuple[float, float, float, QColor, float]] = []
     for li, line_runs in enumerate(line_runs_list):
         cur_x = bx
         cur_y = by + li * line_step
@@ -84,6 +85,8 @@ def _draw_text_with_runs(
             r_col = _to_qcolor(run.get("color", base_color))
             laid_out.append((cur_y, cur_x, rf, r_col, rt))
             fm_r = QFontMetricsF(rf, dev) if dev is not None else QFontMetricsF(rf)
+            if run.get("underline"):
+                underlines.append((cur_x, cur_y, fm_r.horizontalAdvance(rt), r_col, rf.pointSizeF()))
             cur_x += fm_r.horizontalAdvance(rt)
 
     if not laid_out:
@@ -169,6 +172,15 @@ def _draw_text_with_runs(
         p.setFont(rf)
         p.setPen(r_col)
         p.drawText(QPointF(rx, cur_y), rt)
+
+    if underlines:
+        gap_px = float((effects or {}).get("underline_gap", 3.0) or 3.0) * zoom
+        p.save()
+        p.setOpacity(opacity)
+        for ux, uy, uw, ucol, usz in underlines:
+            p.setPen(QPen(ucol, max(1.0, usz * 0.07)))
+            p.drawLine(QPointF(ux, uy + gap_px), QPointF(ux + uw, uy + gap_px))
+        p.restore()
 
 
 def _draw_selection_box(p: QPainter, qr: QRect, handle_size: int = 8, draw_handles: bool = True, is_locked: bool = False) -> None:
@@ -756,11 +768,20 @@ class CanvasPainter:
             or getattr(canvas, "_drag_handle", 0) != getattr(canvas, "HANDLE_NONE", 0)
         )
 
+        _inline = getattr(canvas, "_inline_mgr", None)
+        editing_ov = (
+            _inline.target_overlay
+            if (_inline is not None and _inline.mode == "edit" and _inline.edit.isVisible())
+            else None
+        )
+
         for ov_idx, e in enumerate(canvas._overlays):
             if e.get("_deleted"):
                 continue
             if not e.get("_visible", True):
                 continue
+            if editing_ov is not None and e is editing_ov:
+                continue  # the live editor draws this text (and its box); painting it too leaves a stale copy underneath
 
             pg = e.get("page", 0)
             if pg >= len(canvas._page_offsets):

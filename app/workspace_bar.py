@@ -165,7 +165,7 @@ class WorkspaceBar(QWidget):
         self._split_btn.setObjectName("viewer_nav_btn")
         self._split_btn.setFixedSize(28, 28)
         self._split_btn.setIconSize(QSize(15, 15))
-        _a11y(self._split_btn, "Split Screen (Side-by-Side View) (Ctrl+\\)")
+        _a11y(self._split_btn, "Split Screen (Side-by-Side View) (Ctrl+\\ or Alt+S)")
         layout.addWidget(self._split_btn)
 
         self._breadcrumb = ElidedLabel("")
@@ -391,7 +391,7 @@ class WorkspaceBar(QWidget):
             self._split_btn.setToolTip("Unsplit Screen (Close Split View) (Ctrl+\\)")
         else:
             self._split_btn.setIcon(svg_icon(SVG_SPLIT_SCREEN, color=bar_color, size=15))
-            self._split_btn.setToolTip("Split Screen (Side-by-Side View) (Ctrl+\\)")
+            self._split_btn.setToolTip("Split Screen (Side-by-Side View) (Ctrl+\\ or Alt+S)")
 
     def update_theme(self, dark: bool, sidebar_collapsed: bool = False):
         bar_color = TEXT_PRI if dark else _LP
@@ -410,7 +410,7 @@ class WorkspaceBar(QWidget):
             self._split_btn.setToolTip("Unsplit Screen (Close Split View) (Ctrl+\\)")
         else:
             self._split_btn.setIcon(svg_icon(SVG_SPLIT_SCREEN, color=bar_color, size=15))
-            self._split_btn.setToolTip("Split Screen (Side-by-Side View) (Ctrl+\\)")
+            self._split_btn.setToolTip("Split Screen (Side-by-Side View) (Ctrl+\\ or Alt+S)")
 
         self._right_pane_toggle_btn.setIcon(svg_icon(SVG_COLUMNS, color=bar_color, size=15))
         self._open_pdf_btn.setIcon(svg_icon(SVG_FOLDER, color=bar_color, size=15))

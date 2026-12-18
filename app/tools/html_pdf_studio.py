@@ -13,6 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import fitz
 from PySide6.QtCore import (
     QBuffer,
     QByteArray,
@@ -54,6 +55,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from app.constants import (
     ACCENT,
@@ -253,6 +255,8 @@ class HtmlToPdfDialog(QDialog):
         self._tmp_pdf = ""
         self._stage = "final"
         self._load_gen = 0
+        self._render_token = 0
+        self._js_cb = None
         self._nblocks = 0
         self._ana_key = None
         self._ana = None
@@ -747,6 +751,8 @@ class HtmlToPdfDialog(QDialog):
             self.s["output_dir"] = str(Path(norm_path).parent)
             self.out_edit.setText(self.s["output_dir"])
         self._last_exported_path = ""
+        self._ana = None
+        self._ana_key = None
         self.btn_view_editor.setEnabled(False)
         self.result_banner.setVisible(False)
         self._save_timer.start()
@@ -805,6 +811,8 @@ class HtmlToPdfDialog(QDialog):
             return
         url = QUrl.fromLocalFile(path)
         self._render_page_ready = False
+        self._ana = None
+        self._ana_key = None
         self.setWindowTitle(f"HTML to PDF Studio — {Path(path).name}")
         self.status_label.setText("Loading HTML...")
         self.html_view.setUrl(url)
@@ -821,6 +829,8 @@ class HtmlToPdfDialog(QDialog):
             return
         self._render_page_ready = True
         self._load_gen += 1
+        self._ana = None
+        self._ana_key = None
         self._render_timer.start(350)
 
     # -------------------------------------------------------------- render
@@ -831,13 +841,20 @@ class HtmlToPdfDialog(QDialog):
     def _is_scoped(self) -> bool:
         return int(self.s["columns"]) > 1 and not spec_is_all(self.s["column_pages"])
 
+    def _block_selectors(self) -> tuple[str, str]:
+        avoid_sel = self.s["avoid_break_selectors"].strip().strip(",") if self.s["avoid_breaks"] else ""
+        span_sel = self.s["column_span_selectors"].strip().strip(",")
+        return avoid_sel, span_sel
+
     def _js_apply(self, css: str, runs) -> str:
         mark = int(self.s["grid_columns"]) > 0
+        avoid_sel, span_sel = self._block_selectors()
         return (
             JS_LIB
             + f"window.__pdfs.apply({json.dumps(css)}, "
             f"{json.dumps(self.s['column_target'].strip() or 'body')}, "
-            f"{'true' if mark else 'false'}, {json.dumps(runs)});"
+            f"{'true' if mark else 'false'}, {json.dumps(runs)}, "
+            f"{json.dumps(avoid_sel)}, {json.dumps(span_sel)});"
         )
 
     def _start_render(self) -> None:
@@ -848,6 +865,7 @@ class HtmlToPdfDialog(QDialog):
             return
         self._busy = True
         self._again = False
+        self._render_token += 1
         self._col_note = ""
 
         self.render_page.settings().setAttribute(
@@ -872,32 +890,35 @@ class HtmlToPdfDialog(QDialog):
         self.status_label.setText("Measuring page breaks...")
         css = build_pdf_css(self.s, "analysis")
         mark = int(self.s["grid_columns"]) > 0
+        avoid_sel, span_sel = self._block_selectors()
         js = (
             JS_LIB
             + f"window.__pdfs.analyze({json.dumps(css)}, "
             f"{json.dumps(self.s['column_target'].strip() or 'body')}, "
-            f"{'true' if mark else 'false'});"
+            f"{'true' if mark else 'false'}, "
+            f"{json.dumps(avoid_sel)}, {json.dumps(span_sel)});"
         )
+        token = self._render_token
 
         def got(n):
+            if not isValid(self) or token != self._render_token:
+                return
             self._nblocks = int(n or 0)
-            QTimer.singleShot(150, self._print)
+            QTimer.singleShot(150, lambda t=token: self._print(t))
 
-        self.render_page.runJavaScript(js, 0, got)
+        self._js_cb = got
+        self.render_page.runJavaScript(js, 0, self._js_cb)
 
     def _on_analysis_printed(self, file_path: str, success: bool) -> None:
         total, block_page = 0, {}
         if success:
             try:
-                doc = QPdfDocument(self)
-                doc.load(file_path)
-                total = doc.pageCount()
-                for pg in range(total):
-                    text = doc.getAllText(pg).text()
-                    for m in re.finditer(r"PGMK(\d+)Z", text):
-                        block_page.setdefault(int(m.group(1)), pg + 1)
-                doc.close()
-                doc.deleteLater()
+                with fitz.open(file_path) as doc:
+                    total = doc.page_count
+                    for pg in range(total):
+                        text = str(doc[pg].get_text("text") or "")
+                        for m in re.finditer(r"PGMK\s*(\d+)\s*Z", text):
+                            block_page.setdefault(int(m.group(1)), pg + 1)
             except Exception as exc:
                 print(f"Page analysis failed: {exc}", file=sys.stderr)
                 success = False
@@ -913,6 +934,10 @@ class HtmlToPdfDialog(QDialog):
             return
         self._ana_key = self._analysis_key()
         self._ana = (total, block_page, self._nblocks)
+        if self._again:
+            self._busy = False
+            self._start_render()
+            return
         self._after_analysis()
 
     def _after_analysis(self) -> None:
@@ -920,25 +945,29 @@ class HtmlToPdfDialog(QDialog):
         spec = self.s["column_pages"]
         cols = int(self.s["columns"])
         sel = parse_page_spec(spec, total)
-        runs = None
+        runs: list[list[int]] = []
         if sel is None:
-            runs, self._col_note = [], "invalid page range - columns not applied"
+            self._col_note = "invalid page range - columns not applied"
         elif not block_page:
-            self._col_note = "page boundaries not detected - columns on all pages"
+            self._col_note = "page boundaries not detected - columns not applied"
+        elif not sel:
+            self._col_note = f"no pages matched '{spec}' (document has {total} original pages)"
         else:
             page_of, last = [], 1
             for i in range(n):
                 last = block_page.get(i, last)
                 page_of.append(last)
             chosen = [i for i in range(n) if page_of[i] in sel]
-            runs = []
             for i in chosen:
                 if runs and i == runs[-1][1] + 1:
                     runs[-1][1] = i
                 else:
                     runs.append([i, i])
-            shown = format_pages(sel) if sel else "none"
-            self._col_note = f"{cols} columns on original pages {shown} (of {total})"
+            shown = format_pages(sel)
+            if chosen:
+                self._col_note = f"{cols} columns on original pages {shown} (of {total})"
+            else:
+                self._col_note = f"no blocks found on original pages {shown} (of {total})"
         self._apply_final(runs)
 
     def _apply_final(self, runs) -> None:
@@ -951,9 +980,19 @@ class HtmlToPdfDialog(QDialog):
             mode = "plain"
         css = build_pdf_css(self.s, mode)
         js = self._js_apply(css, runs or None)
-        self.render_page.runJavaScript(js, 0, lambda _r: QTimer.singleShot(150, self._print))
+        token = self._render_token
 
-    def _print(self) -> None:
+        def done(_r):
+            if not isValid(self) or token != self._render_token:
+                return
+            QTimer.singleShot(150, lambda t=token: self._print(t))
+
+        self._js_cb = done
+        self.render_page.runJavaScript(js, 0, self._js_cb)
+
+    def _print(self, token: int | None = None) -> None:
+        if token is not None and token != self._render_token:
+            return
         self._tmp_counter += 1
         self._tmp_pdf = os.path.join(self._tmp_dir, f"preview_{self._tmp_counter}.pdf")
         self.render_page.printToPdf(self._tmp_pdf, build_page_layout(self.s))
@@ -1095,6 +1134,8 @@ class HtmlToPdfDialog(QDialog):
         if self._cleaned_up:
             return
         self._cleaned_up = True
+        self._render_token += 1
+        self._js_cb = None
         self._render_timer.stop()
         self._save_timer.stop()
         self._reload_timer.stop()

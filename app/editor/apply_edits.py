@@ -636,6 +636,8 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
                         if r_emb:
                             embedded_font = True
                         r_sz = float(run.get("size") or sz)
+                        if r_sz < 1.0:  # a bogus tiny per-run size would make the text invisible
+                            r_sz = sz
                         r_kw: dict = {
                             "fontsize": r_sz,
                             "color": _color_value_to_rgb(run.get("color", e.get("color", (0, 0, 0)))),
@@ -654,7 +656,21 @@ def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:
                                 pg.insert_text(fitz.Point(cur_x + dx, cur_y + dy), rt, **s_kw)
 
                         pg.insert_text(fitz.Point(cur_x, cur_y), rt, **r_kw)
-                        cur_x += r_probe.text_length(rt, fontsize=r_sz)
+                        r_adv = r_probe.text_length(rt, fontsize=r_sz)
+                        if run.get("underline"):
+                            ul_y = cur_y + float(e.get("underline_gap", 3.0) or 3.0)
+                            ul_shape = pg.new_shape()
+                            ul_shape.draw_line(fitz.Point(cur_x, ul_y), fitz.Point(cur_x + r_adv, ul_y))
+                            ul_kw: dict = {
+                                "color": r_kw["color"],
+                                "width": max(0.6, r_sz * 0.05),
+                                "stroke_opacity": op,
+                            }
+                            if morph_arg is not None:
+                                ul_kw["morph"] = morph_arg
+                            ul_shape.finish(**ul_kw)
+                            ul_shape.commit(overlay=overlay_flag)
+                        cur_x += r_adv
             else:
                 fontname, fontfile_arg, _f_probe, is_emb = _resolve_fitz_font(fitz, font_req, is_bold, is_italic)
                 if is_emb:

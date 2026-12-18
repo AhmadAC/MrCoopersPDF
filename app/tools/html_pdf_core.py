@@ -112,6 +112,18 @@ h1, h2, h3, h4, h5, h6, .section-title { break-after: avoid; page-break-after: a
 thead { display: table-header-group; }
 """.strip()
 
+# Skip heavy vector/raster painting during the throwaway analysis print while preserving exact box dimensions
+FAST_ANALYSIS_CSS = """
+* {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  background-image: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+svg *, img { visibility: hidden !important; }
+""".strip()
+
 # Helper injected into the page that gets printed.
 JS_LIB = r"""
 (function(){
@@ -125,7 +137,16 @@ W.css = function(css){
 W.cleanup = function(){
   document.querySelectorAll('[data-pdf-marker]').forEach(function(e){e.remove();});
   document.querySelectorAll('[data-pdf-cols-wrap]').forEach(function(w){
-    var p=w.parentNode; while(w.firstChild){p.insertBefore(w.firstChild,w);} p.removeChild(w);});
+    var p=w.parentNode;
+    if(!p) return;
+    while(w.firstChild){p.insertBefore(w.firstChild,w);}
+    p.removeChild(w);
+  });
+  document.querySelectorAll('[data-pdf-unflex]').forEach(function(e){e.removeAttribute('data-pdf-unflex');});
+  document.querySelectorAll('[data-pdf-gap-mb]').forEach(function(e){
+    e.style.marginBottom = e.getAttribute('data-pdf-gap-mb') || '';
+    e.removeAttribute('data-pdf-gap-mb');
+  });
   document.querySelectorAll('[data-pdf-grid]').forEach(function(e){e.removeAttribute('data-pdf-grid');});
 };
 W.markGrids = function(){
@@ -138,45 +159,125 @@ W.markGrids = function(){
       e.setAttribute('data-pdf-grid','');
   }
 };
-W.blocks = function(sel){
-  var root=document.querySelector(sel)||document.body;
-  function kids(el){
-    return Array.prototype.filter.call(el.children,function(c){
-      if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/i.test(c.tagName)) return false;
-      if(c.hasAttribute('data-pdf-marker')) return false;
-      return getComputedStyle(c).display!=='none';
-    });
-  }
-  var k=kids(root);
-  while(k.length===1){ var nk=kids(k[0]); if(!nk.length) break; root=k[0]; k=nk; }
-  return k;
+W._kids = function(el){
+  return Array.prototype.filter.call(el.children,function(c){
+    if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/i.test(c.tagName)) return false;
+    if(c.hasAttribute('data-pdf-marker')) return false;
+    return getComputedStyle(c).display!=='none';
+  });
 };
-W.analyze = function(css, sel, grid){
-  W.cleanup(); if(grid) W.markGrids();
-  var b=W.blocks(sel);
+W._matchesAny = function(el, sel){
+  if(!sel || !el || !el.matches) return false;
+  try { return el.matches(sel); } catch(e) { return false; }
+};
+W.blocks = function(sel, avoidSel, spanSel){
+  var root=null;
+  try { root=document.querySelector(sel); } catch(e) {}
+  root = root || document.body;
+  if(!root) return [];
+  var k=W._kids(root);
+  while(k.length===1){
+    var nk=W._kids(k[0]);
+    if(!nk.length) break;
+    root=k[0]; k=nk;
+  }
+  var out=[];
+  function collect(list, depth){
+    for(var i=0;i<list.length;i++){
+      var el=list[i];
+      var tag=(el.tagName||'').toUpperCase();
+      var cs=getComputedStyle(el);
+      var disp=cs.display;
+      var isVertContainer = (disp==='block' || disp==='flow-root' ||
+        ((disp==='flex' || disp==='inline-flex') && (cs.flexDirection||'').indexOf('column')===0));
+      var canDescend = depth < 4 &&
+        (tag==='DIV' || tag==='MAIN' || tag==='ARTICLE' || tag==='SECTION') &&
+        isVertContainer &&
+        !W._matchesAny(el, avoidSel) &&
+        !W._matchesAny(el, spanSel);
+      if(canDescend){
+        var ch=W._kids(el);
+        var rect=el.getBoundingClientRect();
+        if(ch.length>=2 && rect.height>450){
+          collect(ch, depth+1);
+          continue;
+        }
+      }
+      out.push(el);
+    }
+  }
+  collect(k, 0);
+  return out;
+};
+W.analyze = function(css, sel, grid, avoidSel, spanSel){
+  W.cleanup();
+  if(grid) W.markGrids();
+  W.css(css);
+  var b=W.blocks(sel, avoidSel, spanSel);
   for(var i=0;i<b.length;i++){
+    var el=b[i];
     var m=document.createElement('span');
     m.setAttribute('data-pdf-marker','');
     m.textContent='PGMK'+i+'Z';
-    m.style.cssText='position:absolute;font:6px Arial;color:#000;line-height:1;white-space:nowrap;';
-    if(/^(IMG|SVG|BR|HR|INPUT|CANVAS|VIDEO|IFRAME)$/i.test(b[i].tagName))
-      b[i].parentNode.insertBefore(m,b[i]);
-    else b[i].insertBefore(m,b[i].firstChild);
+    m.style.cssText='position:absolute;font:6px/1 Arial,sans-serif;color:#000;white-space:nowrap;pointer-events:none;';
+    var tag=(el.tagName||'').toUpperCase();
+    if(/^(IMG|SVG|BR|HR|INPUT|CANVAS|VIDEO|IFRAME)$/.test(tag)){
+      el.parentNode.insertBefore(m,el);
+    } else if(/^(TABLE|UL|OL|DL)$/.test(tag)){
+      var cell=el.querySelector('td, th, li, dt, dd');
+      if(cell) cell.insertBefore(m, cell.firstChild);
+      else el.parentNode.insertBefore(m,el);
+    } else {
+      el.insertBefore(m,el.firstChild);
+    }
   }
-  W.css(css);
   return b.length;
 };
-W.apply = function(css, sel, grid, runs){
-  W.cleanup(); if(grid) W.markGrids();
-  if(runs){
-    var b=W.blocks(sel);
+W.apply = function(css, sel, grid, runs, avoidSel, spanSel){
+  W.cleanup();
+  if(grid) W.markGrids();
+  W.css(css);
+  if(runs && runs.length){
+    var b=W.blocks(sel, avoidSel, spanSel);
+    var unflexed=[];
     runs.forEach(function(r){
-      var w=document.createElement('div'); w.setAttribute('data-pdf-cols-wrap','');
-      b[r[0]].parentNode.insertBefore(w,b[r[0]]);
-      for(var i=r[0];i<=r[1];i++) w.appendChild(b[i]);
+      var s=Math.max(0, r[0]), e=Math.min(b.length-1, r[1]);
+      var i=s;
+      while(i<=e){
+        var p=b[i] ? b[i].parentNode : null;
+        if(!p){ i++; continue; }
+        var j=i;
+        while(j+1<=e && b[j+1] && b[j+1].parentNode===p) j++;
+        var pcs=getComputedStyle(p);
+        var gap=(pcs.rowGap && pcs.rowGap!=='normal') ? pcs.rowGap : '';
+        if((pcs.display==='flex' || pcs.display==='inline-flex') && !p.hasAttribute('data-pdf-unflex')){
+          p.setAttribute('data-pdf-unflex','');
+          unflexed.push({p:p, gap:gap});
+        }
+        var w=document.createElement('div');
+        w.setAttribute('data-pdf-cols-wrap','');
+        p.insertBefore(w, b[i]);
+        for(var k=i; k<=j; k++){
+          if(gap && parseFloat(getComputedStyle(b[k]).marginBottom)===0){
+            b[k].setAttribute('data-pdf-gap-mb', b[k].style.marginBottom || '');
+            b[k].style.marginBottom = gap;
+          }
+          w.appendChild(b[k]);
+        }
+        i=j+1;
+      }
+    });
+    unflexed.forEach(function(info){
+      if(!info.gap) return;
+      W._kids(info.p).forEach(function(ch){
+        if(!ch.hasAttribute('data-pdf-cols-wrap') && !ch.hasAttribute('data-pdf-gap-mb') &&
+           parseFloat(getComputedStyle(ch).marginBottom)===0){
+          ch.setAttribute('data-pdf-gap-mb', ch.style.marginBottom || '');
+          ch.style.marginBottom = info.gap;
+        }
+      });
     });
   }
-  W.css(css);
   return true;
 };
 })();
@@ -186,7 +287,7 @@ ANALYSIS_KEYS = (
     "page_size", "orientation", "margin_top", "margin_right", "margin_bottom",
     "margin_left", "scale", "flatten_chrome", "avoid_breaks",
     "avoid_break_selectors", "hide_selectors", "custom_css", "grid_columns",
-    "column_target",
+    "column_target", "column_span_selectors",
 )
 
 
@@ -238,7 +339,7 @@ def build_pdf_css(s: dict, mode: str = "normal") -> str:
              plain   = no columns at all
              analysis= no columns, no page numbers (used to measure page breaks)"""
     parts: list[str] = []
-    if s["exact_colors"]:
+    if s["exact_colors"] and mode != "analysis":
         parts.append(
             "* { -webkit-print-color-adjust: exact !important; "
             "print-color-adjust: exact !important; }"
@@ -257,7 +358,8 @@ def build_pdf_css(s: dict, mode: str = "normal") -> str:
         if mode == "scoped" and s["column_new_page"]:
             extra = " break-before: page; break-after: page;"
         parts.append(
-            f"{target} {{ column-count: {cols}; "
+            f"[data-pdf-unflex] {{ display: block !important; }}\n"
+            f"{target} {{ display: block !important; column-count: {cols}; "
             f"column-gap: {float(s['column_gap'])}mm; column-fill: balance;{extra} }}"
         )
         span = s["column_span_selectors"].strip().strip(",")
@@ -282,6 +384,8 @@ def build_pdf_css(s: dict, mode: str = "normal") -> str:
         parts.append(f"{hide} {{ display: none !important; }}")
     if s["custom_css"].strip():
         parts.append(s["custom_css"])
+    if mode == "analysis":
+        parts.append(FAST_ANALYSIS_CSS)
     return "\n".join(parts)
 
 

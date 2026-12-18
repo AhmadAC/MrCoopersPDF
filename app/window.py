@@ -559,6 +559,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         for seq, fn in (
             ("Ctrl+\\", self._toggle_split_screen),
             ("Ctrl+|", self._toggle_split_screen),
+            ("Alt+S", self._toggle_split_screen),
             ("F5", self._start_presentation),
             ("Alt+1", self._start_presentation),
             ("F11", self._toggle_fullscreen),
@@ -711,14 +712,14 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
                 "name": "Split Screen (Side-by-Side View)",
                 "category": "View",
                 "action": self._toggle_split_screen,
-                "shortcut": "Ctrl+\\",
+                "shortcut": "Ctrl+\\ / Alt+S",
                 "icon": svg_for_name("split-screen", ACCENT, 18),
             },
             {
                 "name": "Unsplit Screen (Close Split View)",
                 "category": "View",
                 "action": self.unsplit_screen,
-                "shortcut": "Ctrl+\\",
+                "shortcut": "Ctrl+\\ / Alt+S",
                 "icon": svg_for_name("unsplit-screen", ACCENT, 18),
             },
             {

@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import math
+import time
 import fitz
-from PySide6.QtCore import Qt, QEvent, QTimer, Signal
+from PySide6.QtCore import QPoint, Qt, QEvent, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
+    QContextMenuEvent,
     QFont,
     QFontDatabase,
     QFontMetricsF,
@@ -17,7 +19,7 @@ from PySide6.QtGui import (
     QTextCursor,
     QTextFormat,
 )
-from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QTextEdit
+from PySide6.QtWidgets import QApplication, QFrame, QGraphicsDropShadowEffect, QTextEdit
 from shiboken6 import isValid
 
 from app.constants import ACCENT
@@ -146,6 +148,7 @@ class _InlineRichEdit(QTextEdit):
         self._base_color = QColor(0, 0, 0)
         self._base_pt = 0.0  # exact point size of the box's base font (per-selection sizes are relative to it)
         self._multiline_enter = False
+        self._context_handler = None  # set by CanvasInlineTextManager
         self.setAcceptRichText(False)
         self.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -161,6 +164,16 @@ class _InlineRichEdit(QTextEdit):
 
     def set_multiline_enter(self, enabled: bool) -> None:
         self._multiline_enter = bool(enabled)
+
+    def set_context_handler(self, handler) -> None:
+        self._context_handler = handler
+
+    def contextMenuEvent(self, e):
+        handler = self._context_handler
+        if handler is not None and handler(e):
+            e.accept()
+            return
+        super().contextMenuEvent(e)
 
     def reset_scroll_offsets(self) -> None:
         hsb = self.horizontalScrollBar()
@@ -391,10 +404,19 @@ class CanvasInlineTextManager:
         self.edit.hide()
         self.edit.installEventFilter(canvas)
         self.edit.returnPressed.connect(self.commit)
-        self.edit.textChanged.connect(lambda *args: self.reposition() if self.mode in ("insert", "edit") else None)
+        self._wrapping = False
+        self.edit.textChanged.connect(self._on_edit_text_changed)
         self._syncing_fmt = False
         self.edit.selectionChanged.connect(self._emit_selection_format)
         self.edit.cursorPositionChanged.connect(self._emit_selection_format)
+        self.edit.set_context_handler(self._on_edit_context_menu)
+
+        # Window de/re-activation (clicking into another app and back) must not close the open text box.
+        self.reactivated_at: float = 0.0
+        self._ctx_swallow_armed_at: float = 0.0
+        app = QApplication.instance()
+        if app is not None:
+            app.applicationStateChanged.connect(self._on_app_state_changed)
 
         self.mode: str | None = None
         self.span: dict | None = None
@@ -411,6 +433,107 @@ class CanvasInlineTextManager:
     @staticmethod
     def _resolve_font_family(fname: str) -> str:
         return _resolve_font_family(fname)
+
+    def _on_edit_text_changed(self, *_args) -> None:
+        if self.mode not in ("insert", "edit"):
+            return
+        self._wrap_to_view()
+        self.reposition()
+
+    def _wrap_right_limit(self) -> float | None:
+        """Canvas-x of the right edge text may reach: the visible screen edge, but never past the page edge."""
+        c = self.canvas
+        limit: float | None = None
+        try:
+            sa = c._get_scroll_area()
+            if sa is not None and sa.viewport() is not None:
+                vp = sa.viewport()
+                limit = float(c.mapFrom(vp, QPoint(vp.width(), 0)).x())
+        except Exception:
+            limit = None
+        try:
+            if 0 <= self.page_idx < len(c._page_offsets):
+                page_right = float(c._page_offsets[self.page_idx][1])
+                limit = page_right if limit is None else min(limit, page_right)
+        except Exception:
+            pass
+        return None if limit is None else limit - 6.0
+
+    def _wrap_to_view(self) -> None:
+        """Insert real line breaks so typed text never runs off the visible screen / page (matches presentation mode).
+
+        Only text the user is adding is wrapped; existing PDF text being edited in place keeps its own lines.
+        """
+        if self._wrapping or self.mode is None:
+            return
+        if self.mode == "edit" and not (self.target_overlay and self.target_overlay.get("type") == "text"):
+            return
+        right = self._wrap_right_limit()
+        if right is None:
+            return
+        edit = self.edit
+        doc = edit.document()
+        # Make sure layout is current before measuring caret rectangles.
+        doc.documentLayout().documentSize()
+        pad_x, _pad_y = self._text_origin_offset_in_edit()
+        z = self.canvas._zoom or 1.0
+        size_px = max(6.0, (self.insert_size if self.mode == "insert" else float((self.span or {}).get("font_size") or (self.span or {}).get("size") or 12.0)) * z)
+        avail = max(right - (edit.x() + pad_x), size_px * 4.0)
+
+        self._wrapping = True
+        edit.blockSignals(True)
+        caret = edit.textCursor().position()
+        changed = False
+        try:
+            work = QTextCursor(doc)
+            for _ in range(2000):
+                broke = False
+                blk = doc.begin()
+                while blk.isValid():
+                    text = blk.text()
+                    n = len(text)
+                    if n >= 2:
+                        base = blk.position()
+                        work.setPosition(base)
+                        x0 = float(edit.cursorRect(work).x())
+                        work.setPosition(base + n)
+                        if float(edit.cursorRect(work).x()) - x0 > avail:
+                            fit = 0
+                            for col in range(1, n + 1):
+                                work.setPosition(base + col)
+                                if float(edit.cursorRect(work).x()) - x0 <= avail:
+                                    fit = col
+                                else:
+                                    break
+                            fit = max(1, fit)
+                            k = text.rfind(" ", 1, fit + 1)
+                            work.beginEditBlock()
+                            if k > 0:
+                                work.setPosition(base + k)
+                                work.setPosition(base + k + 1, QTextCursor.MoveMode.KeepAnchor)
+                                work.insertText("\n")
+                            else:
+                                work.setPosition(base + fit)
+                                work.insertText("\n")
+                                if caret >= base + fit:
+                                    caret += 1
+                            work.endEditBlock()
+                            broke = True
+                            changed = True
+                            break
+                    blk = blk.next()
+                if not broke:
+                    break
+                doc.documentLayout().documentSize()
+        finally:
+            edit.blockSignals(False)
+            self._wrapping = False
+        if changed:
+            cur = edit.textCursor()
+            cur.setPosition(max(0, min(caret, doc.characterCount() - 1)))
+            edit.setTextCursor(cur)
+            edit.ensureCursorVisible()
+            edit.reset_scroll_offsets()
 
     def _line0_ascent(self) -> float:
         try:
@@ -485,7 +608,7 @@ class CanvasInlineTextManager:
         eff.setColor(sh_col)
         vp.setGraphicsEffect(eff)
 
-    def begin_edit(self, span: dict, page_idx: int, target_overlay: dict | None = None):
+    def begin_edit(self, span: dict, page_idx: int, target_overlay: dict | None = None, click_pos=None):
         if self.edit.isVisible():
             self.commit()
         self.mode = "edit"
@@ -528,7 +651,16 @@ class CanvasInlineTextManager:
         self.edit.raise_()
         self.reposition()
         self.edit.setFocus(Qt.FocusReason.OtherFocusReason)
-        self.edit.selectAll()
+        if click_pos is not None:
+            # Opened by clicking on the text: put the caret where the user clicked (arrow keys work from there).
+            try:
+                vp_pt = self.edit.viewport().mapFrom(self.canvas, click_pos)
+                self.edit.setTextCursor(self.edit.cursorForPosition(vp_pt))
+            except Exception:
+                self.edit.selectAll()
+        else:
+            self.edit.selectAll()
+        self.canvas.update()  # the overlay being edited is no longer painted underneath the editor
 
         started_fmt: dict = {
             "font": font_name,
@@ -1098,6 +1230,7 @@ class CanvasInlineTextManager:
         self.page_idx = -1
         self.insert_point = None
         self.original_text = ""
+        self.canvas.update()  # edited overlay is painted again (also on early returns below)
 
         if mode == "edit" and span is not None:
             orig_col = span.get("_orig_color", base_color_tuple)
@@ -1252,6 +1385,53 @@ class CanvasInlineTextManager:
         self.page_idx = -1
         self.insert_point = None
         self.original_text = ""
+        self.canvas.update()
+
+    # ------------------------------------------------------------------ right-click / window activation
+    def arm_context_menu_swallow(self) -> None:
+        """A right-click just opened this box for editing: swallow the context menu that click would raise."""
+        self._ctx_swallow_armed_at = time.monotonic()
+        self.canvas._suppress_next_context_menu = True
+
+    def _consume_context_swallow(self) -> bool:
+        armed = self._ctx_swallow_armed_at
+        self._ctx_swallow_armed_at = 0.0
+        # Only swallow if the canvas has not already consumed the menu event for that same click.
+        if armed and time.monotonic() - armed < 2.5 and self.canvas._suppress_next_context_menu:
+            self.canvas._suppress_next_context_menu = False
+            return True
+        return False
+
+    def _on_edit_context_menu(self, e) -> bool:
+        """Right-click inside the open editor. The first one (the click that opened it) shows nothing;
+        a later one commits the box and shows the normal text-box menu. Returns True if handled."""
+        if self._consume_context_swallow():
+            return True
+        c = self.canvas
+        ov = self.target_overlay
+        if self.mode == "edit" and ov is not None and ov.get("type") in ("text", "text_edit"):
+            self.commit()
+            for i, cand in enumerate(c._overlays):
+                if cand is ov:
+                    c._selected_overlay_idx = i
+                    break
+            mapped = QContextMenuEvent(e.reason(), self.edit.mapToParent(e.pos()), e.globalPos())
+            c._event_handler.handle_context_menu(mapped)
+            return True
+        return False
+
+    def _on_app_state_changed(self, state) -> None:
+        if state != Qt.ApplicationState.ApplicationActive:
+            return
+        if not isValid(self.edit) or not self.edit.isVisible() or self.mode is None:
+            return
+        self.reactivated_at = time.monotonic()
+
+        def _refocus():
+            if isValid(self.edit) and self.edit.isVisible() and self.mode is not None and not self.edit.hasFocus():
+                self.edit.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
+
+        QTimer.singleShot(0, _refocus)
 
     def handle_event_filter(self, obj, event) -> bool:
         if obj is self.edit:
@@ -1292,7 +1472,14 @@ class CanvasInlineTextManager:
                 if event.key() == Qt.Key.Key_Tab:
                     self.commit()
                     return True
+            elif etype == QEvent.Type.FocusIn:
+                if event.reason() == Qt.FocusReason.ActiveWindowFocusReason:
+                    self.reactivated_at = time.monotonic()
             elif etype == QEvent.Type.FocusOut:
+                if event.reason() == Qt.FocusReason.ActiveWindowFocusReason:
+                    # The whole window lost focus (clicked into another app / Alt+Tab): keep the box open.
+                    # Qt hands focus straight back to it when the window is activated again.
+                    return False
                 note_focus_lost(self.canvas)
                 self.commit()
                 return False

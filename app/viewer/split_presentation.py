@@ -70,6 +70,7 @@ class SplitPresentationWidget(QWidget):
 
         self._dark_mode = bool(dark_mode)
         self._active_side = "left"
+        self._view_maximised = False  # False = fullscreen, True = normal maximised window (taskbar visible)
 
         screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         if screen:
@@ -101,6 +102,8 @@ class SplitPresentationWidget(QWidget):
 
         self._left_pres.close_requested.connect(self.close)
         self._right_pres.close_requested.connect(self.close)
+        self._left_pres.maximise_toggle_requested.connect(self.toggle_maximised_view)
+        self._right_pres.maximise_toggle_requested.connect(self.toggle_maximised_view)
 
         l_tracker = _PaneFocusTracker(self, self._left_pres, "left")
         self._left_pres.installEventFilter(l_tracker)
@@ -124,13 +127,13 @@ class SplitPresentationWidget(QWidget):
         self._left_pres.setFocus()
 
     def show(self) -> None:
-        self.showFullScreen()
+        self._show_in_current_view_mode()
         self.raise_()
         self.activateWindow()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        self.showFullScreen()
+        self._show_in_current_view_mode()
         self.raise_()
         self.activateWindow()
         QTimer.singleShot(50, lambda: self._relayout_both() if isValid(self) else None)
@@ -151,6 +154,24 @@ class SplitPresentationWidget(QWidget):
             if isValid(p):
                 p._zoom = None
                 p._render(transition=False)
+
+    def _show_in_current_view_mode(self) -> None:
+        if self._view_maximised:
+            if not self.isMaximized():
+                self.showMaximized()
+        elif not self.isFullScreen():
+            self.showFullScreen()
+
+    def toggle_maximised_view(self) -> None:
+        """Switch between fullscreen and a normal maximised window (taskbar and title bar visible)."""
+        self._view_maximised = not self._view_maximised
+        self._show_in_current_view_mode()
+        self.raise_()
+        self.activateWindow()
+        QTimer.singleShot(80, lambda: self._relayout_both() if isValid(self) else None)
+        pane = self._active_pane()
+        if isValid(pane):
+            pane.setFocus()
 
     def _set_active_side(self, side: str) -> None:
         if side in ("left", "right") and self._active_side != side:

@@ -13,6 +13,14 @@ from PySide6.QtGui import QFont, QFontMetricsF
 from PySide6.QtWidgets import QWidget
 
 from app.utils import find_system_font_file
+from app.viewer.annotation_richtext import (
+    UNDERLINE_GAP_PX,
+    has_formatting,
+    iter_lines,
+    qcolor_of,
+    split_runs,
+    text_runs_flat,
+)
 from app.viewer.annotation_layer import ToolMode
 
 if TYPE_CHECKING:
@@ -30,6 +38,36 @@ def _box_font_metrics(overlay: Any, font_size: float) -> QFontMetricsF:
     if overlay is not None:
         return QFontMetricsF(qfont, overlay)
     return QFontMetricsF(qfont)
+
+
+_PDF_FONT_CACHE: dict[str, Any] = {}
+
+
+def _pdf_font_spec(bold: bool, regular_ttf: str | None, bold_ttf: str | None) -> tuple[str, str | None, bool]:
+    """Return (fontname, fontfile, fake_bold) for a run; fake_bold means the regular file is drawn twice."""
+    if bold:
+        if bold_ttf:
+            return "pres_segoe_b", bold_ttf, False
+        if regular_ttf:
+            return "pres_segoe", regular_ttf, True
+        return "hebo", None, False
+    if regular_ttf:
+        return "pres_segoe", regular_ttf, False
+    return "helv", None, False
+
+
+def _pdf_text_len(fontname: str, fontfile: str | None, text: str, size: float) -> float:
+    """Advance width of text in PDF points for the font used to burn it."""
+    try:
+        if fontfile:
+            font = _PDF_FONT_CACHE.get(fontfile)
+            if font is None:
+                font = fitz.Font(fontfile=fontfile)
+                _PDF_FONT_CACHE[fontfile] = font
+            return float(font.text_length(text, fontsize=size))
+        return float(fitz.get_text_length(text, fontname=fontname, fontsize=size))
+    except Exception:
+        return float(len(text)) * size * 0.5
 
 
 class PresentationBurnMixin(_Base):
@@ -148,7 +186,7 @@ class PresentationBurnMixin(_Base):
                     float(box.color.greenF()),
                     float(box.color.blueF()),
                 )
-                edit_tab._add({
+                text_entry = {
                     "type": "text",
                     "page": page_idx,
                     "point": fitz.Point(inner_x0, first_baseline_y),
@@ -156,6 +194,8 @@ class PresentationBurnMixin(_Base):
                     "cloud_rect": full_rect,
                     "text": box.text,
                     "size": pdf_font_size,
+                    # Same line pitch as the presentation box, so multi-line text keeps its layout
+                    "line_step": max(1.0, float(fm.lineSpacing() * scale_y)),
                     "color": col,
                     "font": "Segoe UI",
                     "flags": 0,
@@ -165,7 +205,23 @@ class PresentationBurnMixin(_Base):
                     "outline_enabled": bool(box.has_stroke),
                     "outline_thickness": 1.0,
                     "outline_color": (0.0, 0.0, 0.0),
-                })
+                }
+                if has_formatting(box):
+                    text_entry["runs"] = [
+                        {
+                            "text": run_txt,
+                            "bold": bool(st.bold),
+                            "underline": bool(st.underline),
+                            "color": (
+                                qcolor_of(st, box.color).redF(),
+                                qcolor_of(st, box.color).greenF(),
+                                qcolor_of(st, box.color).blueF(),
+                            ),
+                        }
+                        for run_txt, st in text_runs_flat(box)
+                    ]
+                    text_entry["underline_gap"] = UNDERLINE_GAP_PX * scale_y
+                edit_tab._add(text_entry)
                 added_any = True
 
         return added_any
@@ -184,6 +240,10 @@ class PresentationBurnMixin(_Base):
         embedded_font = False
         segoe_ttf = find_system_font_file("Segoe UI")
         has_segoe = bool(segoe_ttf and os.path.isfile(segoe_ttf))
+        bold_ttf = find_system_font_file("Segoe UI", bold=True)
+        has_bold = bool(bold_ttf and os.path.isfile(bold_ttf) and bold_ttf != segoe_ttf)
+        regular_font_file = segoe_ttf if has_segoe else None
+        bold_font_file = bold_ttf if has_bold else None
 
         dpi_source = self._overlay if self._overlay is not None else self
         dpi_y = float(dpi_source.logicalDpiY()) if hasattr(dpi_source, "logicalDpiY") and dpi_source.logicalDpiY() > 0 else 96.0
@@ -340,18 +400,6 @@ class PresentationBurnMixin(_Base):
                     inner_x0 = to_visual_pdf(box.rect.topLeft()).x + pad_x
                     inner_y0 = to_visual_pdf(box.rect.topLeft()).y + pad_y
 
-                    lines = box.text.split("\n")
-                    text_kw: dict[str, Any] = {
-                        "fontsize": pdf_font_size,
-                        "rotate": (page_rot + rot) % 360,
-                    }
-                    if has_segoe:
-                        text_kw["fontname"] = "pres_segoe"
-                        text_kw["fontfile"] = segoe_ttf
-                        embedded_font = True
-                    else:
-                        text_kw["fontname"] = "helv"
-
                     # 1px-equivalent clean outline offsets avoiding bulky bubble distortion
                     stroke_r = max(0.65, min(1.2, pdf_font_size * 0.035))
                     stroke_offsets = [
@@ -359,32 +407,51 @@ class PresentationBurnMixin(_Base):
                         (-stroke_r * 0.707, -stroke_r * 0.707), (stroke_r * 0.707, stroke_r * 0.707),
                         (-stroke_r * 0.707, stroke_r * 0.707), (stroke_r * 0.707, -stroke_r * 0.707),
                     ]
+                    ul_width = max(0.6, pdf_font_size * 0.05)
 
-                    for li, line_txt in enumerate(lines):
+                    for li, line_start, line_txt in iter_lines(box.text):
                         if not line_txt:
                             continue
-                        baseline_vis = fitz.Point(
-                            inner_x0,
-                            inner_y0 + ascent_pdf + li * line_step_pdf,
-                        )
-                        if box.has_stroke:
-                            for dx, dy in stroke_offsets:
-                                out_vis = fitz.Point(
-                                    baseline_vis.x + dx,
-                                    baseline_vis.y + dy,
-                                )
+                        base_y_vis = inner_y0 + ascent_pdf + li * line_step_pdf
+                        cur_x = inner_x0
+                        for run_txt, st in split_runs(box, line_start, line_txt):
+                            fname, ffile, fake_bold = _pdf_font_spec(st.bold, regular_font_file, bold_font_file)
+                            text_kw: dict[str, Any] = {
+                                "fontsize": pdf_font_size,
+                                "rotate": (page_rot + rot) % 360,
+                                "fontname": fname,
+                            }
+                            if ffile:
+                                text_kw["fontfile"] = ffile
+                                embedded_font = True
+                            run_w = _pdf_text_len(fname, ffile, run_txt, pdf_font_size)
+                            qcol = qcolor_of(st, box.color)
+                            run_col = (float(qcol.redF()), float(qcol.greenF()), float(qcol.blueF()))
+                            baseline_vis = fitz.Point(cur_x, base_y_vis)
+                            if box.has_stroke:
+                                for dx, dy in stroke_offsets:
+                                    out_vis = fitz.Point(baseline_vis.x + dx, baseline_vis.y + dy)
+                                    page.insert_text(out_vis * derot, run_txt, color=(0.0, 0.0, 0.0), **text_kw)
+                            page.insert_text(baseline_vis * derot, run_txt, color=run_col, **text_kw)
+                            if fake_bold:
                                 page.insert_text(
-                                    out_vis * derot,
-                                    line_txt,
-                                    color=(0.0, 0.0, 0.0),
+                                    fitz.Point(baseline_vis.x + pdf_font_size * 0.03, baseline_vis.y) * derot,
+                                    run_txt,
+                                    color=run_col,
                                     **text_kw,
                                 )
-                        page.insert_text(
-                            baseline_vis * derot,
-                            line_txt,
-                            color=text_color,
-                            **text_kw,
-                        )
+                            if st.underline and run_w > 0:
+                                ul_y = base_y_vis + UNDERLINE_GAP_PX * scale_y
+                                p1 = fitz.Point(cur_x, ul_y) * derot
+                                p2 = fitz.Point(cur_x + run_w, ul_y) * derot
+                                passes = [((0.0, 0.0, 0.0), ul_width + 2.0 * stroke_r)] if box.has_stroke else []
+                                passes.append((run_col, ul_width))
+                                for ul_col, ul_w in passes:
+                                    ul_shape = page.new_shape()
+                                    ul_shape.draw_line(p1, p2)
+                                    ul_shape.finish(color=ul_col, width=ul_w)
+                                    ul_shape.commit()
+                            cur_x += run_w
                     any_modified = True
                 except Exception as e:
                     _log.warning("Failed to burn text box: %s", e)

@@ -9,6 +9,12 @@ from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 
 from app.constants import ACCENT
+from app.viewer.annotation_richtext import (
+    UNDERLINE_GAP_PX,
+    layout_runs,
+    prefix_width,
+    selection_rects,
+)
 from app.viewer.annotation_types import ToolMode, _LASER_RADIUS, _OUTLINE_OFFSETS
 
 if TYPE_CHECKING:
@@ -74,21 +80,29 @@ class AnnotationPainter:
 
             inner_rect = box.rect.adjusted(7, 5, -7, -5)
 
+            runs = layout_runs(box, inner_rect)
+            ul_thick = max(1.5, box.font_size * 0.07)
+
             if box.has_stroke:
                 p.setPen(QPen(QColor("#000000")))
-                for dx, dy in _OUTLINE_OFFSETS:
-                    p.drawText(
-                        inner_rect.translated(dx, dy),
-                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
-                        box.text,
-                    )
+                for run in runs:
+                    p.setFont(run.font)
+                    for dx, dy in _OUTLINE_OFFSETS:
+                        p.drawText(QPointF(run.x + dx, run.baseline + dy), run.text)
+                    if run.underline:
+                        p.setPen(QPen(QColor("#000000"), ul_thick + 2.0))
+                        uy = run.baseline + UNDERLINE_GAP_PX
+                        p.drawLine(QPointF(run.x, uy), QPointF(run.x + run.width, uy))
+                        p.setPen(QPen(QColor("#000000")))
 
-            p.setPen(QPen(box.color))
-            p.drawText(
-                inner_rect,
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
-                box.text,
-            )
+            for run in runs:
+                p.setFont(run.font)
+                p.setPen(QPen(run.color))
+                p.drawText(QPointF(run.x, run.baseline), run.text)
+                if run.underline:
+                    p.setPen(QPen(run.color, ul_thick))
+                    uy = run.baseline + UNDERLINE_GAP_PX
+                    p.drawLine(QPointF(run.x, uy), QPointF(run.x + run.width, uy))
 
             if is_active:
                 p.setPen(QPen(QColor(ACCENT), 1.5, Qt.PenStyle.DashLine))
@@ -102,24 +116,12 @@ class AnnotationPainter:
 
                 if overlay._has_text_selection():
                     s_min, s_max = overlay._get_selection_range()
-                    selected_chars = box.text[s_min:s_max]
-                    before_sel = box.text[:s_min]
-                    lines = before_sel.split("\n")
-                    cur_line = lines[-1] if lines else ""
-                    line_idx = max(0, len(lines) - 1)
-                    sx = inner_rect.left() + fm.horizontalAdvance(cur_line)
-                    sy = inner_rect.top() + line_idx * fm.lineSpacing()
-                    sw = max(6.0, fm.horizontalAdvance(selected_chars.replace("\n", "")))
-                    sh = fm.height()
-                    p.fillRect(QRectF(sx, sy, sw, sh), QColor(0, 120, 212, 90))
+                    for sel_rect in selection_rects(box, inner_rect, s_min, s_max):
+                        p.fillRect(sel_rect, QColor(0, 120, 212, 90))
 
                 elif overlay._cursor_visible and overlay.hasFocus():
-                    before_cursor = box.text[:overlay._cursor_pos]
-                    lines = before_cursor.split("\n")
-                    cur_line = lines[-1] if lines else ""
-                    line_idx = max(0, len(lines) - 1)
-
-                    cx = inner_rect.left() + fm.horizontalAdvance(cur_line)
+                    line_idx, x_off = prefix_width(box, overlay._cursor_pos)
+                    cx = inner_rect.left() + x_off
                     cy = inner_rect.top() + line_idx * fm.lineSpacing()
                     cursor_h = max(14.0, fm.height())
                     p.setPen(QPen(box.color, 1.8))

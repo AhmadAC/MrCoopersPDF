@@ -3,12 +3,22 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QPoint, QPointF, QRectF, QTimer
+from PySide6.QtCore import QEvent, Qt, QPoint, QPointF, QRectF, QTimer
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker
 from PySide6.QtWidgets import QWidget
 
 from app.viewer.annotation_events import AnnotationEventsMixin
 from app.viewer.annotation_painter import AnnotationPainter
+from app.viewer.annotation_richtext import (
+    CharStyle,
+    clear_color_overrides,
+    index_at_point,
+    max_line_width,
+    set_range_color,
+    style_at_cursor,
+    toggle_flag,
+    word_range,
+)
 from app.viewer.annotation_types import (
     Stroke,
     TextBox,
@@ -72,6 +82,7 @@ class AnnotationOverlay(AnnotationEventsMixin, QWidget):
         self._cursor_visible: bool = True
         self._sel_start: int = -1
         self._sel_end: int = -1
+        self._pending_style: CharStyle | None = None
         self._drag_handle: int = self.HANDLE_NONE
         self._drag_start_pos: QPointF = QPointF()
         self._drag_start_rect: QRectF = QRectF()
@@ -122,15 +133,74 @@ class AnnotationOverlay(AnnotationEventsMixin, QWidget):
 
     def set_pen_color(self, color: QColor) -> None:
         c = color if isinstance(color, QColor) else QColor(color)
-        if self._active_box:
+        box = self._active_box
+        if box:
             self._push_undo()
-            self._active_box.color = QColor(c)
+            if self._has_text_selection():
+                s_min, s_max = self._get_selection_range()
+                set_range_color(box, s_min, s_max, (c.red(), c.green(), c.blue()))
+            else:
+                box.color = QColor(c)
+                clear_color_overrides(box)
+                self._pending_style = None
             self.update()
         if self._tool == ToolMode.HIGHLIGHTER:
             self._highlighter_color = QColor(c.red(), c.green(), c.blue(), 90)
         else:
             self._pen_color = QColor(c)
         self.update()
+
+    def event(self, e) -> bool:
+        """Keep Ctrl+B, Ctrl+U and Ctrl+0..9 for the open text box instead of window-level shortcuts."""
+        if e.type() == QEvent.Type.ShortcutOverride and self._active_box is not None:
+            mods = e.modifiers()
+            if (mods & Qt.KeyboardModifier.ControlModifier) and not (
+                mods & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ShiftModifier)
+            ):
+                key = e.key()
+                if key in (Qt.Key.Key_B, Qt.Key.Key_U) or Qt.Key.Key_0 <= key <= Qt.Key.Key_9:
+                    e.accept()
+                    return True
+        return super().event(e)
+
+    def toggle_text_format(self, flag: str) -> bool:
+        """Ctrl+B / Ctrl+U: toggle 'bold' or 'underline' on the selection, or on text typed next when nothing is selected."""
+        box = self._active_box
+        if box is None or flag not in ("bold", "underline"):
+            return False
+        self._push_undo()
+        if self._has_text_selection():
+            s_min, s_max = self._get_selection_range()
+            toggle_flag(box, s_min, s_max, flag)
+            ow, oh = self._overlay_bounds()
+            auto_fit_box_to_text(box, ow, oh)
+        else:
+            base = self._pending_style or style_at_cursor(box, self._cursor_pos)
+            self._pending_style = CharStyle(
+                (not base.bold) if flag == "bold" else base.bold,
+                (not base.underline) if flag == "underline" else base.underline,
+                base.color,
+            )
+        self._cursor_visible = True
+        self.update()
+        return True
+
+    def select_word_at(self, pt: QPointF) -> bool:
+        """Select the word under pt in the active text box (double-click)."""
+        box = self._active_box
+        if box is None or not box.text:
+            return False
+        inner = box.rect.adjusted(7, 5, -7, -5)
+        idx = index_at_point(box, pt, inner)
+        s, e = word_range(box.text, idx)
+        if e <= s:
+            return False
+        self._sel_start, self._sel_end = s, e
+        self._cursor_pos = e
+        self._pending_style = None
+        self._cursor_visible = True
+        self.update()
+        return True
 
     def step_brush_size(self, delta: int) -> None:
         """Adjust pen or highlighter brush diameter with [ and ]."""
@@ -245,7 +315,7 @@ class AnnotationOverlay(AnnotationEventsMixin, QWidget):
         font.setPointSizeF(box.font_size)
         fm = QFontMetricsF(font)
         lines = box.text.split("\n") if box.text else [""]
-        max_line_w = max((fm.horizontalAdvance(line) for line in lines), default=0.0)
+        max_line_w = max_line_width(box, box.font_size)
         needed_w = max(52.0, max(box.rect.width() * factor, max_line_w + 24.0))
         needed_h = max(34.0, max(box.rect.height() * factor, fm.lineSpacing() * max(1, len(lines)) + 16.0))
 
@@ -330,6 +400,7 @@ class AnnotationOverlay(AnnotationEventsMixin, QWidget):
     def _clear_text_selection(self) -> None:
         self._sel_start = -1
         self._sel_end = -1
+        self._pending_style = None
 
     def _get_selection_range(self) -> tuple[int, int]:
         if not self._has_text_selection():

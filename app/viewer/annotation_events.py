@@ -9,6 +9,15 @@ from PySide6.QtCore import Qt, QPoint, QPointF, QRectF
 from PySide6.QtGui import QColor, QFont, QFontMetricsF
 from PySide6.QtWidgets import QApplication, QWidget
 
+from app.highlight_colors import COLOR_SHORTCUTS
+from app.viewer.annotation_richtext import (
+    DEFAULT_STYLE,
+    CharStyle,
+    index_at_point,
+    replace_range,
+    style_at_cursor,
+    wrap_box_lines,
+)
 from app.viewer.annotation_types import (
     Stroke, TextBox, ToolMode, _DEFAULT_FONT_SIZE, _POINT_MERGE_SQ,
     auto_fit_box_to_text, fit_font_size,
@@ -66,6 +75,7 @@ class AnnotationEventsMixin(_Base):
         _cursor_visible: bool
         _sel_start: int
         _sel_end: int
+        _pending_style: CharStyle | None
         _blink_timer: Any
         _current_stroke: Stroke | None
         _current_page: int
@@ -96,6 +106,59 @@ class AnnotationEventsMixin(_Base):
         def _untransformed_point(self, pos: QPoint) -> QPoint: ...
         def _new_stroke(self, start: QPoint) -> Stroke: ...
         def _erase_at(self, pos: QPoint) -> bool: ...
+        def toggle_text_format(self, flag: str) -> bool: ...
+        def select_word_at(self, pt: QPointF) -> bool: ...
+        def set_pen_color(self, color: QColor) -> None: ...
+
+    def _typing_style(self, s_min: int, s_max: int) -> CharStyle:
+        """Style for newly typed text: the pending Ctrl+B/U choice, else the surrounding text's style."""
+        box = self._active_box
+        if box is None:
+            return DEFAULT_STYLE
+        if self._pending_style is not None:
+            return self._pending_style
+        if s_max > s_min and s_min < len(box.styles):
+            return box.styles[s_min]
+        return style_at_cursor(box, s_min)
+
+    def _wrap_fit_active_box(self, ow: float, oh: float) -> None:
+        """Wrap the active box's text at the visible screen edge, resize it to fit, and keep it on screen."""
+        box = self._active_box
+        if box is None:
+            return
+        parent = self.parentWidget()
+        pan_x = float(getattr(parent, "_pan_x", 0.0) or 0.0)
+        right = float(self.width()) - pan_x - 10.0
+        left = 5.0
+        # Keep text on the page itself (not just the screen): when the page is narrower than the
+        # screen, wrapping at the screen edge would push text off the page, and it would be lost
+        # (clipped) when the annotations are exported back to the editor.
+        geom_fn = getattr(parent, "_get_page_geometry", None)
+        if callable(geom_fn):
+            try:
+                pw, _ph, off_x, _off_y, _ew, _eh = geom_fn(getattr(parent, "_current", 0))
+                right = min(right, off_x + pw - 6.0)
+                left = max(left, off_x + 2.0)
+            except Exception:
+                pass
+        avail = max(60.0, right - box.rect.left() - 32.0)
+        self._cursor_pos = wrap_box_lines(box, avail, self._cursor_pos)
+        auto_fit_box_to_text(box, ow, oh)
+        r = QRectF(box.rect)
+        if r.right() > right:
+            r.moveRight(right)
+        if r.left() < left:
+            r.moveLeft(left)
+        box.rect = r
+
+    def _extend_selection(self, new_pos: int) -> None:
+        """Move the caret to new_pos while keeping the selection anchor (Shift+movement)."""
+        anchor = self._sel_start if self._has_text_selection() else self._cursor_pos
+        self._sel_start = anchor
+        self._sel_end = new_pos
+        self._cursor_pos = new_pos
+        self._pending_style = None
+        self._cursor_visible = True
 
     def _overlay_bounds(self) -> tuple[float, float]:
         parent = self.parentWidget()
@@ -138,6 +201,18 @@ class AnnotationEventsMixin(_Base):
             super().contextMenuEvent(e)
 
     def mouseDoubleClickEvent(self, e):
+        if (
+            e.button() == Qt.MouseButton.LeftButton
+            and self._tool in (ToolMode.TYPE, ToolMode.POINTER)
+            and self._active_box is not None
+        ):
+            pt = QPointF(self._untransformed_point(e.position().toPoint()))
+            if self._active_box.rect.contains(pt) and self.select_word_at(pt):
+                self._moving_box = False
+                self._drag_handle = self.HANDLE_NONE
+                self.setFocus()
+                e.accept()
+                return
         if self._tool in (ToolMode.PEN, ToolMode.HIGHLIGHTER) and e.button() == Qt.MouseButton.LeftButton:
             self.mousePressEvent(e)
             return
@@ -161,6 +236,13 @@ class AnnotationEventsMixin(_Base):
                 self._drag_handle = handle
                 self._drag_start_pos = unpanned_pos_f
                 self._drag_start_rect = QRectF(self._active_box.rect)
+                e.accept()
+                return
+            if self._active_box.rect.contains(unpanned_pos_f) and (e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+                box_sel = self._active_box
+                self._extend_selection(index_at_point(box_sel, unpanned_pos_f, box_sel.rect.adjusted(7, 5, -7, -5)))
+                self.setFocus()
+                self.update()
                 e.accept()
                 return
             if self._active_box.rect.contains(unpanned_pos_f):
@@ -284,7 +366,7 @@ class AnnotationEventsMixin(_Base):
                 r.setTop(min(r.bottom() - min_h, r.top() + dy))
 
             self._active_box.rect = r
-            self._active_box.font_size = fit_font_size(self._active_box.text, r)
+            self._active_box.font_size = fit_font_size(self._active_box.text, r, styles=self._active_box.styles)
             self.update()
             e.accept()
             return
@@ -428,12 +510,57 @@ class AnnotationEventsMixin(_Base):
                 e.accept()
                 return
 
+            ctrl_only = (modifiers & Qt.KeyboardModifier.ControlModifier) and not (
+                modifiers
+                & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ShiftModifier)
+            )
+            if ctrl_only and key in (Qt.Key.Key_B, Qt.Key.Key_U):
+                self.toggle_text_format("bold" if key == Qt.Key.Key_B else "underline")
+                e.accept()
+                return
+
+            if ctrl_only and Qt.Key.Key_0 <= key <= Qt.Key.Key_9:
+                entry = COLOR_SHORTCUTS.get(int(key) - int(Qt.Key.Key_0))
+                if entry is not None:
+                    _name, rgb = entry
+                    color = QColor.fromRgbF(rgb[0], rgb[1], rgb[2])
+                    notify = getattr(self.parentWidget(), "_on_color_selected", None)
+                    if callable(notify):
+                        notify(color)
+                    else:
+                        self.set_pen_color(color)
+                    self._cursor_visible = True
+                    self.update()
+                e.accept()
+                return
+
+            if (
+                (modifiers & Qt.KeyboardModifier.ShiftModifier)
+                and not (modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier))
+                and key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Home, Qt.Key.Key_End)
+            ):
+                txt = self._active_box.text
+                if key == Qt.Key.Key_Left:
+                    new_pos = max(0, self._cursor_pos - 1)
+                elif key == Qt.Key.Key_Right:
+                    new_pos = min(len(txt), self._cursor_pos + 1)
+                elif key == Qt.Key.Key_Up:
+                    new_pos = _move_cursor_vertical(txt, self._cursor_pos, -1)
+                elif key == Qt.Key.Key_Down:
+                    new_pos = _move_cursor_vertical(txt, self._cursor_pos, 1)
+                elif key == Qt.Key.Key_Home:
+                    new_pos = 0
+                else:
+                    new_pos = len(txt)
+                self._extend_selection(new_pos)
+                self.update()
+                e.accept()
+                return
+
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 self._push_undo()
-                t_str = self._active_box.text
                 s_min, s_max = self._get_selection_range()
-                t_str = t_str[:s_min] + "\n" + t_str[s_max:]
-                self._active_box.text = t_str
+                replace_range(self._active_box, s_min, s_max, "\n", self._typing_style(s_min, s_max))
                 self._cursor_pos = s_min + 1
                 self._clear_text_selection()
                 auto_fit_box_to_text(self._active_box, ow, oh)
@@ -444,14 +571,13 @@ class AnnotationEventsMixin(_Base):
 
             if key == Qt.Key.Key_Backspace:
                 self._push_undo()
-                t_str = self._active_box.text
                 if self._has_text_selection():
                     s_min, s_max = self._get_selection_range()
-                    self._active_box.text = t_str[:s_min] + t_str[s_max:]
+                    replace_range(self._active_box, s_min, s_max, "", DEFAULT_STYLE)
                     self._cursor_pos = s_min
                     self._clear_text_selection()
                 elif self._cursor_pos > 0:
-                    self._active_box.text = t_str[:self._cursor_pos - 1] + t_str[self._cursor_pos:]
+                    replace_range(self._active_box, self._cursor_pos - 1, self._cursor_pos, "", DEFAULT_STYLE)
                     self._cursor_pos -= 1
                 auto_fit_box_to_text(self._active_box, ow, oh)
                 self._cursor_visible = True
@@ -464,7 +590,7 @@ class AnnotationEventsMixin(_Base):
                 if self._has_text_selection():
                     self._push_undo()
                     s_min, s_max = self._get_selection_range()
-                    self._active_box.text = t_str[:s_min] + t_str[s_max:]
+                    replace_range(self._active_box, s_min, s_max, "", DEFAULT_STYLE)
                     self._cursor_pos = s_min
                     self._clear_text_selection()
                     auto_fit_box_to_text(self._active_box, ow, oh)
@@ -472,7 +598,7 @@ class AnnotationEventsMixin(_Base):
                     self.update()
                 elif self._cursor_pos < len(t_str):
                     self._push_undo()
-                    self._active_box.text = t_str[:self._cursor_pos] + t_str[self._cursor_pos + 1:]
+                    replace_range(self._active_box, self._cursor_pos, self._cursor_pos + 1, "", DEFAULT_STYLE)
                     auto_fit_box_to_text(self._active_box, ow, oh)
                     self._cursor_visible = True
                     self.update()
@@ -556,13 +682,11 @@ class AnnotationEventsMixin(_Base):
                 clip_text = QApplication.clipboard().text()
                 if clip_text:
                     self._push_undo()
-                    t_str = self._active_box.text
                     s_min, s_max = self._get_selection_range()
-                    t_str = t_str[:s_min] + clip_text + t_str[s_max:]
-                    self._active_box.text = t_str
+                    replace_range(self._active_box, s_min, s_max, clip_text, self._typing_style(s_min, s_max))
                     self._cursor_pos = s_min + len(clip_text)
                     self._clear_text_selection()
-                    auto_fit_box_to_text(self._active_box, ow, oh)
+                    self._wrap_fit_active_box(ow, oh)
                     self._cursor_visible = True
                     self.update()
                 e.accept()
@@ -571,13 +695,11 @@ class AnnotationEventsMixin(_Base):
             char = e.text()
             if char and char.isprintable():
                 self._push_undo()
-                t_str = self._active_box.text
                 s_min, s_max = self._get_selection_range()
-                t_str = t_str[:s_min] + char + t_str[s_max:]
-                self._active_box.text = t_str
+                replace_range(self._active_box, s_min, s_max, char, self._typing_style(s_min, s_max))
                 self._cursor_pos = s_min + len(char)
                 self._clear_text_selection()
-                auto_fit_box_to_text(self._active_box, ow, oh)
+                self._wrap_fit_active_box(ow, oh)
                 self._cursor_visible = True
                 self.update()
                 e.accept()

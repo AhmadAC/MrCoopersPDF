@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import IntEnum
+from types import SimpleNamespace
 
 from PySide6.QtCore import Qt, QPoint, QRectF, QPointF
 from PySide6.QtGui import (
@@ -12,6 +13,8 @@ from PySide6.QtGui import (
     QPen, QPixmap, QTransform,
 )
 import qtawesome as qta
+
+from app.viewer.annotation_richtext import max_line_width
 
 
 class ToolMode(IntEnum):
@@ -41,6 +44,7 @@ class TextBox:
     id: int = 0
     has_stroke: bool = False
     has_cloud: bool = False
+    styles: list = field(default_factory=list)
 
 
 _PEN_WIDTH = 3
@@ -80,10 +84,12 @@ def _copy_box(b: TextBox) -> TextBox:
         id=b.id,
         has_stroke=b.has_stroke,
         has_cloud=b.has_cloud,
+        styles=list(b.styles),
     )
 
 
-def fit_font_size(text: str, rect: QRectF, min_size: float = 8.0, max_size: float = 220.0) -> float:
+def fit_font_size(text: str, rect: QRectF, min_size: float = 8.0, max_size: float = 220.0,
+                  styles: list | None = None) -> float:
     """Calculate the font size so text fits within a manually resized bounding box."""
     if rect.width() < 16 or rect.height() < 16:
         return min_size
@@ -106,7 +112,11 @@ def fit_font_size(text: str, rect: QRectF, min_size: float = 8.0, max_size: floa
 
         line_h = fm.lineSpacing()
         total_h = line_h * len(lines)
-        max_line_w = max((fm.horizontalAdvance(line) for line in lines), default=0.0)
+        if styles:
+            probe = SimpleNamespace(text=text, styles=list(styles), font_size=mid)
+            max_line_w = max_line_width(probe, mid)
+        else:
+            max_line_w = max((fm.horizontalAdvance(line) for line in lines), default=0.0)
 
         if total_h <= avail_h and max_line_w <= avail_w:
             best = mid
@@ -125,7 +135,7 @@ def auto_fit_box_to_text(box: TextBox, overlay_width: float, overlay_height: flo
     fm = QFontMetricsF(font)
 
     lines = box.text.split("\n") if box.text else [""]
-    max_line_w = max((fm.horizontalAdvance(line) for line in lines), default=0.0)
+    max_line_w = max_line_width(box, box.font_size)
     cursor_reserve = max(12.0, fm.averageCharWidth() * 1.5)
 
     needed_w = max(52.0, max_line_w + pad_x + cursor_reserve)

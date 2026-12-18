@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any
 
 import fitz
@@ -58,7 +59,20 @@ class CanvasPressReleaseMixin:
         fmt.update({k: ov[k] for k in _EFFECT_KEYS if k in ov})
         c.text_edit_started.emit(fmt)
 
-    def _begin_inline_edit_for_overlay(self, ov: dict) -> None:
+    def _text_overlay_hit(self, pos: QPoint) -> tuple[int, dict] | None:
+        """Topmost overlay under pos if (and only if) it is a text box the user can edit; else None."""
+        c = self.canvas
+        for idx in reversed(range(len(c._overlays))):
+            ov = c._overlays[idx]
+            if ov.get("_deleted") or not ov.get("_visible", True):
+                continue
+            if c._overlay_mgr.is_pos_inside_overlay(idx, pos):
+                if ov.get("type") in ("text", "text_edit") and not ov.get("_existing"):
+                    return idx, ov
+                return None
+        return None
+
+    def _begin_inline_edit_for_overlay(self, ov: dict, click_pos: QPoint | None = None) -> None:
         c = self.canvas
         r = overlay_pdf_rect(ov, zoom=c._zoom or 1.0)
         bb = [r.x0, r.y0, r.x1, r.y1] if r else [0, 0, 100, 20]
@@ -73,7 +87,7 @@ class CanvasPressReleaseMixin:
             "origin": list(ov.get("origin", [bb[0], ov["point"].y if "point" in ov else bb[3]])),
             "runs": [dict(run) for run in ov["runs"]] if ov.get("runs") else None,
         }
-        c._inline_mgr.begin_edit(span, ov.get("page", 0), target_overlay=ov)
+        c._inline_mgr.begin_edit(span, ov.get("page", 0), target_overlay=ov, click_pos=click_pos)
 
     def _commit_overlay_mutation(self, ov: dict, before_snap: dict | None, force_committed: bool = False) -> None:
         c = self.canvas
@@ -121,8 +135,48 @@ class CanvasPressReleaseMixin:
     def handle_mouse_press(self, e) -> None:
         c = self.canvas
         pos = e.position().toPoint()
+
+        # The click that brings the window back from another app must not close an open text box
+        # (checked before c.setFocus(), which would otherwise take focus from the editor and commit it).
+        mgr = c._inline_mgr
+        if (
+            e.button() == Qt.MouseButton.LeftButton
+            and mgr.edit.isVisible()
+            and mgr.mode is not None
+            and time.monotonic() - mgr.reactivated_at < 0.4
+        ):
+            mgr.edit.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
+            self._swallow_release = True
+            e.accept()
+            return
+
         c.setFocus()
         self._started_untouched_drag = False
+
+        # Right-click on a text box: the first right-click goes straight to editing its text (no menu);
+        # right-clicking the open editor then shows the normal menu (see CanvasInlineTextManager).
+        if (
+            e.button() == Qt.MouseButton.RightButton
+            and not c._draw_mode
+            and not getattr(c, "_highlight_mode", False)
+            and not getattr(c, "_redact_mode", False)
+            and not getattr(c, "_note_mode", False)
+            and not c._placing_signature
+            and not getattr(c, "_placing_stamp", False)
+        ):
+            hit = self._text_overlay_hit(pos)
+            if hit is not None:
+                _idx, ov = hit
+                c._rclick_closed_box_at = 0.0
+                c._selected_overlay_idx = -1
+                c._drag_start = None
+                c._drag_end = None
+                c._drag_rect = None
+                self._begin_inline_edit_for_overlay(ov, click_pos=pos)
+                c._inline_mgr.arm_context_menu_swallow()
+                c.update()
+                e.accept()
+                return
 
         if exit_text_box_on_right_click(c, e):
             return
@@ -215,6 +269,16 @@ class CanvasPressReleaseMixin:
             c._selected_overlay_idx = -1
             c._active_sel_rect = None
             c._overlay_mgr.discard_untouched_existing()
+            if e.button() == Qt.MouseButton.LeftButton:
+                hit = self._text_overlay_hit(pos)
+                if hit is not None:
+                    c._drag_start = None
+                    c._drag_end = None
+                    c._drag_rect = None
+                    self._swallow_release = True
+                    self._begin_inline_edit_for_overlay(hit[1], click_pos=pos)
+                    e.accept()
+                    return
 
         # 1. Active selected overlay handle resize / body move (only when NOT in add text mode)
         if not is_paint_tool and not is_add_text and c._selected_overlay_idx >= 0 and e.button() == Qt.MouseButton.LeftButton:
@@ -335,6 +399,13 @@ class CanvasPressReleaseMixin:
 
     def handle_mouse_release(self, e) -> None:
         c = self.canvas
+        if getattr(self, "_swallow_release", False):
+            self._swallow_release = False
+            c._drag_start = None
+            c._drag_end = None
+            c._drag_rect = None
+            e.accept()
+            return
         is_add_text = bool(
             getattr(c, "_text_mode", False) and getattr(c, "_text_submode", "edit") == "add"
         )

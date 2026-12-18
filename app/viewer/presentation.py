@@ -49,6 +49,7 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
     """Fullscreen presentation viewer with PowerPoint/Edge-style annotation HUD, page transitions, and right-click toolbar toggle."""
 
     close_requested = Signal()
+    maximise_toggle_requested = Signal()  # embedded (split) panes ask their host window to switch view mode
 
     def __init__(
         self,
@@ -89,6 +90,7 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
         self._edit_tab: Any = kwargs.get("edit_tab")
         self._temp_source_path: str = kwargs.get("temp_source_path", "")
         self._toolbar_enabled: bool = True
+        self._view_maximised: bool = False  # False = fullscreen, True = normal maximised window (taskbar visible)
 
         self._zoom: float | None = None
         self._base_fit_zoom: float = 1.0
@@ -206,11 +208,7 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
         if self._edit_tab is not None:
             user_pending = getattr(self._edit_tab, "_user_pending", [])
             if user_pending:
-                try:
-                    from app.editor.apply_edits import apply_pending_edits
-                    apply_pending_edits(self._doc, [dict(e) for e in user_pending])
-                except Exception as exc:
-                    _log.warning("Failed to apply pending Edit Mode overlays: %s", exc)
+                self._apply_edit_mode_overlays(user_pending)
 
         self._counter = QLabel(self)
         self._counter.setStyleSheet(
@@ -265,7 +263,7 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
 
     def show(self) -> None:
         if not self._embedded:
-            self.showFullScreen()
+            self._show_in_current_view_mode()
             self.raise_()
             self.activateWindow()
         else:
@@ -274,9 +272,31 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if not self._embedded:
-            self.showFullScreen()
+            self._show_in_current_view_mode()
             self.raise_()
             self.activateWindow()
+
+    def _show_in_current_view_mode(self) -> None:
+        if self._view_maximised:
+            if not self.isMaximized():
+                self.showMaximized()
+        elif not self.isFullScreen():
+            self.showFullScreen()
+
+    def is_view_maximised(self) -> bool:
+        host = self.window()
+        return bool(getattr(host, "_view_maximised", False))
+
+    def toggle_maximised_view(self) -> None:
+        """Switch between fullscreen and a normal maximised window (taskbar and title bar visible)."""
+        if self._embedded:
+            self.maximise_toggle_requested.emit()
+            return
+        self._view_maximised = not self._view_maximised
+        self._show_in_current_view_mode()
+        self.raise_()
+        self.activateWindow()
+        self.setFocus()
 
     def update_theme(self, dark: bool) -> None:
         self._dark_mode = bool(dark)
@@ -327,6 +347,11 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
         toolbar_icon = svg_icon(SVG_CLOSE if is_toolbar_on else SVG_EYE, color=ACCENT, size=15)
         act_toggle_toolbar = menu.addAction(toolbar_icon, toolbar_text)
         act_toggle_toolbar.triggered.connect(lambda _=False: self.toggle_toolbar())
+
+        maximised = self.is_view_maximised()
+        max_text = "Fullscreen View\tCtrl+M" if maximised else "Maximised View (Show Taskbar)\tCtrl+M"
+        act_toggle_max = menu.addAction(svg_icon(SVG_CHECK if maximised else SVG_POINTER, color=ACCENT, size=15), max_text)
+        act_toggle_max.triggered.connect(lambda _=False: self.toggle_maximised_view())
 
         menu.addSeparator()
 
@@ -658,6 +683,10 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
                 self.toggle_toolbar()
                 e.accept()
                 return
+            if key == Qt.Key.Key_M:
+                self.toggle_maximised_view()
+                e.accept()
+                return
             if key == Qt.Key.Key_Z:
                 if modifiers & Qt.KeyboardModifier.ShiftModifier:
                     self._overlay.redo()
@@ -831,6 +860,44 @@ class PresentationWidget(PresentationZoomPanMixin, PresentationTransitionsMixin,
             self._hud.reposition()
         self._update_counter()
         QTimer.singleShot(0, lambda: self._render(transition=False) if isValid(self) else None)
+
+    def _apply_edit_mode_overlays(self, user_pending: list) -> None:
+        """Draw the Edit-mode additions into the presentation copy of the PDF.
+
+        If applying everything at once fails, retry edit by edit (and, for text, with plain formatting)
+        so one bad item can never make all added text vanish from the slideshow.
+        """
+        from app.editor.apply_edits import apply_pending_edits
+
+        try:
+            apply_pending_edits(self._doc, [dict(e) for e in user_pending])
+            return
+        except Exception:
+            _log.exception("Failed to apply pending Edit Mode overlays; retrying one by one")
+
+        # The failed bulk attempt may have half-modified the document: start again from a clean copy.
+        try:
+            self._doc.close()
+        except Exception:
+            pass
+        self._doc = fitz.open(self._path)
+        if self._password and self._doc.needs_pass:
+            self._doc.authenticate(self._password)
+
+        for e in user_pending:
+            try:
+                apply_pending_edits(self._doc, [dict(e)])
+                continue
+            except Exception:
+                _log.exception("Edit Mode overlay failed (%s); retrying with plain text", e.get("type"))
+            if e.get("type") == "text":
+                plain = dict(e)
+                plain.pop("runs", None)
+                plain["font"] = "Helvetica"
+                try:
+                    apply_pending_edits(self._doc, [plain])
+                except Exception:
+                    _log.exception("Edit Mode text overlay could not be drawn in presentation")
 
     def commit_and_cleanup(self) -> None:
         if getattr(self, "_cleaned_up", False):

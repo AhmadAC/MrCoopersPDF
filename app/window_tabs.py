@@ -329,6 +329,14 @@ class WindowTabsMixin(_Base):
         w_prim = self._viewer_stack.currentWidget()
         primary_idx = self._viewers.index(w_prim) if w_prim in self._viewers else 0
 
+        # Exactly two tabs open and no explicit pairing requested: split those two tabs
+        # in tab order (first tab on the left, second tab on the right).
+        if secondary_idx < 0 and len(self._viewers) == 2 and not getattr(self, "_split_active", False):
+            primary_idx, secondary_idx = 0, 1
+            self._tab_bar.blockSignals(True)
+            self._tab_bar.setCurrentIndex(0)
+            self._tab_bar.blockSignals(False)
+
         if secondary_idx < 0 or secondary_idx == primary_idx or not (0 <= secondary_idx < len(self._viewers)):
             secondary_idx = (primary_idx + 1) if primary_idx + 1 < len(self._viewers) else (primary_idx - 1)
 
@@ -834,7 +842,7 @@ class WindowTabsMixin(_Base):
         if getattr(self, "_split_active", False):
             act_unsplit_screen = menu.addAction(
                 svg_icon(SVG_UNSPLIT_SCREEN, color=ACCENT, size=15),
-                "Unsplit Screen (Close Split View)\tCtrl+\\",
+                "Unsplit Screen (Close Split View)\tCtrl+\\ / Alt+S",
             )
             act_swap_split = menu.addAction(
                 svg_icon(SVG_SWAP, color=icon_color, size=15),
@@ -844,7 +852,7 @@ class WindowTabsMixin(_Base):
         else:
             act_split_screen = menu.addAction(
                 svg_icon(SVG_SPLIT_SCREEN, color=ACCENT, size=15),
-                "Split Screen (Side-by-Side View)\tCtrl+\\",
+                "Split Screen (Side-by-Side View)\tCtrl+\\ / Alt+S",
             )
             if len(self._viewers) > 1:
                 split_with_menu = menu.addMenu(
