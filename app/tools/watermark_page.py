@@ -106,7 +106,9 @@ class TabMarcaDagua(BasePage):
         self._last_output_viewer: Any = None
         self._loading_settings: bool = False
 
-        self._header.setFixedHeight(44)
+        # No fixed height here: the app stylesheet gives #tool_header a min-height, and a smaller
+        # fixed height makes the header paint over the first card. Let it size to its content.
+        self._header.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         hdr_lay = self._header.layout()
         if hdr_lay is not None:
             hdr_lay.setContentsMargins(14, 4, 14, 4)
