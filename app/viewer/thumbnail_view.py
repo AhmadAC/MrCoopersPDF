@@ -474,6 +474,26 @@ class ThumbnailListView(QListView):
         self.unsetCursor()
         super().leaveEvent(event)
 
+    def _selected_rows_for_rotation(self) -> list[int]:
+        """Return the sorted rows of the selected thumbnails (falls back to the current/clicked
+        thumbnail when nothing is formally selected). Never expands to the whole document."""
+        m = self.model()
+        count = m.rowCount() if m is not None else 0
+        if count <= 0:
+            return []
+        rows = sorted(
+            {i.row() for i in self.selectedIndexes() if i.isValid() and 0 <= i.row() < count}
+        )
+        if rows:
+            return rows
+        cur = self.currentIndex()
+        if cur.isValid() and 0 <= cur.row() < count:
+            return [cur.row()]
+        anchor = getattr(self._panel, "_anchor", -1)
+        if 0 <= anchor < count:
+            return [anchor]
+        return []
+
     def keyPressEvent(self, event):
         key = event.key()
         modifiers = event.modifiers()
@@ -529,6 +549,32 @@ class ThumbnailListView(QListView):
                     self._panel.action_requested.emit("go_to_page", target)
                 event.accept()
                 return
+
+        # Ctrl+Left / Ctrl+Right rotate ONLY the thumbnails that are currently selected
+        # (one clicked page or a multi-selection), never the whole document.
+        if (
+            (modifiers & Qt.KeyboardModifier.ControlModifier)
+            and not (
+                modifiers
+                & (
+                    Qt.KeyboardModifier.AltModifier
+                    | Qt.KeyboardModifier.ShiftModifier
+                    | Qt.KeyboardModifier.MetaModifier
+                )
+            )
+            and key in (Qt.Key.Key_Left, Qt.Key.Key_Right)
+        ):
+            # Each rotation rewrites and reloads the document, so ignore key auto-repeat
+            # to avoid flooding it with dozens of rotations while the keys are held down.
+            if not event.isAutoRepeat():
+                rotate_pages = self._selected_rows_for_rotation()
+                if rotate_pages:
+                    self._panel.action_requested.emit(
+                        "rotate_right" if key == Qt.Key.Key_Right else "rotate_left",
+                        rotate_pages,
+                    )
+            event.accept()
+            return
 
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             selected_pages = self._panel.selected_pages()
