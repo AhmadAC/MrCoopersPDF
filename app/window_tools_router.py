@@ -7,7 +7,7 @@ import contextlib
 import os
 from typing import TYPE_CHECKING, Any, cast
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
@@ -93,10 +93,16 @@ class WindowToolsRouterMixin(_Base):
     def _try_auto_load(self, index: int):
         nav_key = _NAV_KEYS[index][0]
         self._tool_usage[nav_key] = self._tool_usage.get(nav_key, 0) + 1
-        with contextlib.suppress(Exception):
-            from app.i18n import _update_config
-            usage = dict(self._tool_usage)
-            _update_config(lambda cfg: cfg.__setitem__("tool_usage", usage))
+        # Persist the usage counters shortly after the last click instead of doing a
+        # synchronous read + write of config.json on every single tool switch.
+        timer = getattr(self, "_usage_flush_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(2000)
+            timer.timeout.connect(self._flush_tool_usage)
+            self._usage_flush_timer = timer
+        timer.start()
         widget: Any = self._get_or_create_tool(index)
         if widget is None:
             return
@@ -116,7 +122,15 @@ class WindowToolsRouterMixin(_Base):
 
         compact_fn = getattr(widget, "set_compact_mode", None)
         if callable(compact_fn):
-            compact_fn(bool(path), path or "")
+            # auto_load() already ran above; passing "" stops set_compact_mode() from
+            # loading (opening and parsing) the same PDF a second time.
+            compact_fn(bool(path), "")
+
+    def _flush_tool_usage(self) -> None:
+        with contextlib.suppress(Exception):
+            from app.i18n import _update_config
+            usage = dict(self._tool_usage)
+            _update_config(lambda cfg: cfg.__setitem__("tool_usage", usage))
 
     def _filter_nav(self, text: str):
         q = text.lower().strip()

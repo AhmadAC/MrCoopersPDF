@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QSizePolicy,
     QPushButton,
     QSlider,
 )
@@ -261,14 +262,21 @@ class TabMarcaDagua(BasePage):
         form.addRow("", self.chk_transparent_white)
 
         tip_row = QHBoxLayout()
-        tip_row.setContentsMargins(0, 1, 0, 0)
+        tip_row.setContentsMargins(0, 2, 0, 0)
         tip_row.setSpacing(6)
         self._lbl_tip_icon = QLabel()
-        self._lbl_tip_icon.setFixedSize(14, 14)
+        self._lbl_tip_icon.setFixedSize(16, 16)
+        self._lbl_tip_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._lbl_tip = QLabel("Adjust Base opacity to fade the base PDF, or Stamp opacity to fade the overlay PDF.")
         self._lbl_tip.setWordWrap(True)
+        # Top-align the text so its first line sits level with the lightbulb instead of being
+        # vertically centred inside a label that the row stretched taller than its text.
+        self._lbl_tip.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self._lbl_tip.setContentsMargins(0, 0, 0, 0)
+        self._lbl_tip.setMinimumWidth(0)
+        self._lbl_tip.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         tip_row.addWidget(self._lbl_tip_icon, 0, Qt.AlignmentFlag.AlignTop)
-        tip_row.addWidget(self._lbl_tip, 1)
+        tip_row.addWidget(self._lbl_tip, 1, Qt.AlignmentFlag.AlignTop)
         form.addRow("", tip_row)
         parent_layout.addWidget(self._options_card)
 

@@ -379,6 +379,35 @@ def ActionBar(btn_text: str, slot) -> tuple[_ActionBarWidget, QPushButton]:
     return bar, btn
 
 
+def strip_group_titles(root) -> None:
+    """Remove the small title tab from every QGroupBox under `root` (tool panels, editor panel).
+
+    The box itself is kept as a plain card; a per-widget stylesheet removes the top margin the
+    title used to reserve (border, background and colors still come from the app theme, so
+    dark/light switching keeps working). Safe to call repeatedly. Group boxes that live in a
+    separate window (dialogs parented to `root`) are left untouched.
+    """
+    from PySide6.QtWidgets import QGroupBox
+
+    if root is None:
+        return
+    root_window = root.window()
+    for grp in root.findChildren(QGroupBox):
+        if grp.property("untitled"):
+            continue
+        if grp.window() is not root_window:
+            continue
+        grp.setTitle("")
+        grp.setProperty("untitled", True)
+        grp.setStyleSheet(
+            (grp.styleSheet() or "")
+            + " QGroupBox { margin-top: 0px; padding: 14px; }"
+            " QGroupBox::title { height: 0px; width: 0px; margin: 0px; padding: 0px; }"
+        )
+        grp.updateGeometry()
+        grp.update()
+
+
 def section(text: str) -> QLabel:
     lbl = QLabel(text.upper())
     lbl.setObjectName("section_lbl")

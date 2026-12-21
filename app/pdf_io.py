@@ -22,10 +22,100 @@ import os
 import stat
 import sys
 import tempfile
+import threading
 import time
+from collections import OrderedDict
 from typing import Iterable
 
-__all__ = ["atomic_pdf_write", "check_not_same_path", "is_path_writable"]
+__all__ = [
+    "atomic_pdf_write",
+    "cached_remote_bytes",
+    "check_not_same_path",
+    "is_path_writable",
+    "is_remote_path",
+    "open_pdf",
+]
+
+# ── Fast opening of PDFs that live on network shares ───────────────────────
+# MuPDF reads a PDF with many small random reads. Over SMB every read is a network round
+# trip, and the viewer opens the same file again for every render/thumbnail worker, so a
+# 6-page scan could take many seconds to open. For network paths the file is read ONCE
+# (one sequential read) into a small in-memory cache keyed by (path, mtime, size) and every
+# open after that is served from memory. Local files are opened exactly as before.
+_REMOTE_CACHE: "OrderedDict[tuple, bytes]" = OrderedDict()
+_REMOTE_CACHE_LOCK = threading.Lock()
+_REMOTE_CACHE_MAX_ENTRIES = 3
+_REMOTE_CACHE_MAX_TOTAL = 256 * 1024 * 1024
+_REMOTE_CACHE_MAX_FILE = 128 * 1024 * 1024
+_DRIVE_REMOTE_CACHE: dict[str, bool] = {}
+
+
+def is_remote_path(path: "str | os.PathLike") -> bool:
+    """True for UNC paths (\\\\server\\share) and mapped network drives on Windows."""
+    if sys.platform != "win32" or os.environ.get("MRCOOPERSPDF_NO_REMOTE_CACHE") == "1":
+        return False
+    try:
+        p = os.path.normpath(os.fspath(path))
+    except TypeError:
+        return False
+    if p.upper().startswith("\\\\?\\UNC\\"):
+        return True
+    if p.startswith("\\\\?\\") or p.startswith("\\\\.\\"):
+        p = p[4:]
+    if p.startswith("\\\\"):
+        return True
+    drive = os.path.splitdrive(p)[0]
+    if len(drive) == 2 and drive[1] == ":":
+        key = drive.upper()
+        known = _DRIVE_REMOTE_CACHE.get(key)
+        if known is None:
+            try:
+                import ctypes
+                known = ctypes.windll.kernel32.GetDriveTypeW(key + "\\") == 4  # DRIVE_REMOTE
+            except Exception:
+                known = False
+            _DRIVE_REMOTE_CACHE[key] = known
+        return known
+    return False
+
+
+def cached_remote_bytes(path: "str | os.PathLike") -> "bytes | None":
+    """Return the file's bytes (read once, then cached) for network paths, else None."""
+    try:
+        path = os.fspath(path)
+        if not path or not is_remote_path(path):
+            return None
+        st = os.stat(path)
+        if st.st_size > _REMOTE_CACHE_MAX_FILE:
+            return None
+        norm = os.path.normcase(os.path.abspath(path))
+        key = (norm, st.st_mtime_ns, st.st_size)
+        with _REMOTE_CACHE_LOCK:
+            data = _REMOTE_CACHE.get(key)
+            if data is not None:
+                _REMOTE_CACHE.move_to_end(key)
+                return data
+            with open(path, "rb") as fh:
+                data = fh.read()
+            for old in [k for k in _REMOTE_CACHE if k[0] == norm]:
+                del _REMOTE_CACHE[old]
+            _REMOTE_CACHE[key] = data
+            while (len(_REMOTE_CACHE) > _REMOTE_CACHE_MAX_ENTRIES
+                   or sum(len(v) for v in _REMOTE_CACHE.values()) > _REMOTE_CACHE_MAX_TOTAL) \
+                    and len(_REMOTE_CACHE) > 1:
+                _REMOTE_CACHE.popitem(last=False)
+            return data
+    except Exception:
+        return None
+
+
+def open_pdf(path: "str | os.PathLike"):
+    """Drop-in replacement for ``fitz.open(path)`` that is fast for files on network shares."""
+    import fitz
+    data = cached_remote_bytes(path)
+    if data is not None:
+        return fitz.open(stream=data, filetype="pdf")
+    return fitz.open(path)
 
 
 def is_path_writable(path: str) -> bool:

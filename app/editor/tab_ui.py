@@ -421,6 +421,9 @@ def setup_editor_ui(tab) -> None:
     if hasattr(tab, "_load_text_settings"):
         tab._load_text_settings()
 
+    from app.utils_ui import strip_group_titles
+    strip_group_titles(tab)
+
 
 def _build_mode_options(tab) -> None:
     """Build individual option sub-panels for each editing mode."""

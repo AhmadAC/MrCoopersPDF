@@ -16,6 +16,7 @@ from shiboken6 import isValid
 from app import pdf_io
 from app.constants import DESKTOP, ACCENT
 from app.i18n import t
+from app.utils_ui import strip_group_titles
 from app.utils import (
     ToolHeader, ActionBar, scrolled, _paint_bg,
     WrongPasswordError, reveal_file, open_folder, is_dark,
@@ -82,6 +83,11 @@ class BasePage(QWidget):
 
     def paintEvent(self, event):
         _paint_bg(self)
+
+    def showEvent(self, event) -> None:
+        # Tool panels use plain cards without the small group-box title tabs.
+        strip_group_titles(self)
+        super().showEvent(event)
 
     def update_theme(self, dark: bool) -> None:
         fn = getattr(self._action_bar, "update_theme", None)
@@ -310,8 +316,7 @@ class BasePage(QWidget):
     def _maybe_prompt_password(self, path: str) -> bool:
         from app.pdf_password import authenticate_fitz
         try:
-            import fitz
-            doc = fitz.open(path)
+            doc = pdf_io.open_pdf(path)
         except Exception:
             return True
         try:
@@ -335,7 +340,12 @@ class BasePage(QWidget):
     def _open_reader(self, path: str):
         from app.pdf_password import decrypt_pypdf
         from pypdf import PdfReader
-        r = PdfReader(path)
+        data = pdf_io.cached_remote_bytes(path)
+        if data is not None:
+            import io
+            r = PdfReader(io.BytesIO(data))
+        else:
+            r = PdfReader(path)
         if r.is_encrypted and self._pdf_password:
             if decrypt_pypdf(r, self._pdf_password) is None:
                 raise WrongPasswordError(t("tool.err.wrong_password"))
@@ -343,8 +353,7 @@ class BasePage(QWidget):
 
     def _open_fitz(self, path: str):
         from app.pdf_password import authenticate_fitz
-        import fitz
-        doc = fitz.open(path)
+        doc = pdf_io.open_pdf(path)
         if doc.needs_pass and self._pdf_password:
             if authenticate_fitz(doc, self._pdf_password) is None:
                 raise WrongPasswordError(t("tool.err.wrong_password"))

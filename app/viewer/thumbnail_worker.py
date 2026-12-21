@@ -114,7 +114,9 @@ class ThumbnailWorker(QThread):
             import fitz
 
             try:
-                doc = fitz.open(self._doc_path)
+                from app.pdf_io import open_pdf
+
+                doc = open_pdf(self._doc_path)
             except Exception as exc:
                 _log.warning("ThumbnailWorker: failed to open %r: %s", self._doc_path, exc)
                 return

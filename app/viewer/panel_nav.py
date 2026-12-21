@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.constants import ACCENT, TEXT_PRI, TEXT_SEC, _LQ, DESKTOP, OPEN_ALL_FILES_FILTER
+from app.pdf_io import open_pdf
 from app.pdf_password import authenticate_fitz
 from app.utils import (
     SVG_BOOKMARK,
@@ -607,7 +608,7 @@ class PanelNavMixin(_Base):
             if not _is_history_step:
                 self._clear_pdf_password()
         try:
-            doc = fitz.open(path)
+            doc = open_pdf(path)
         except Exception as ex:
             _log.exception("Error opening PDF: %s", path)
             QMessageBox.critical(self, t("viewer.error_open"), t("viewer.error_open_msg", ex=ex))

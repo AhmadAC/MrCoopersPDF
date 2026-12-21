@@ -116,7 +116,13 @@ class ThumbnailRenderMixin:
             vp.update()
 
     def set_page_rotations(self, rotations: dict[int, int]) -> None:
-        self._rotations = {int(k): int(v) % 360 for k, v in rotations.items()}
+        new_rot = {int(k): int(v) % 360 for k, v in rotations.items()}
+        # Unchanged preview (e.g. the "reset to empty" done on every tool switch): keep the
+        # already-rendered thumbnails instead of clearing the cache and re-rendering them all.
+        if {k: v for k, v in new_rot.items() if v} == {k: v for k, v in self._rotations.items() if v}:
+            self._rotations = new_rot
+            return
+        self._rotations = new_rot
         self._model.clear_cache()
         self._stop_all_workers()
         self._inflight.clear()
@@ -126,10 +132,13 @@ class ThumbnailRenderMixin:
     def set_page_crops(
         self, crops: dict[int, tuple[float, float, float, float]]
     ) -> None:
-        self._crops = {
+        new_crops = {
             int(k): (float(v[0]), float(v[1]), float(v[2]), float(v[3]))
             for k, v in crops.items()
         }
+        if new_crops == self._crops:
+            return
+        self._crops = new_crops
         self._model.clear_cache()
         self._stop_all_workers()
         self._inflight.clear()
@@ -137,7 +146,10 @@ class ThumbnailRenderMixin:
         self._render_visible()
 
     def set_page_order(self, order: list[int] | None) -> None:
-        self._page_order = [int(x) for x in order] if order is not None else None
+        new_order = [int(x) for x in order] if order is not None else None
+        if new_order == self._page_order:
+            return
+        self._page_order = new_order
         self._model.clear_cache()
         self._stop_all_workers()
         self._inflight.clear()

@@ -236,15 +236,28 @@ class _SelectCanvas(QWidget):
         self.update()
 
     def set_page_rotations(self, rotations: dict[int, int]):
-        self._page_rotations = dict(rotations)
+        new_rot = dict(rotations)
+        # Switching tools resets these previews to "empty" every time. Re-laying out and
+        # re-rendering every page for an unchanged preview is what made tool navigation slow.
+        if {k: v % 360 for k, v in new_rot.items() if v % 360} == \
+                {k: v % 360 for k, v in self._page_rotations.items() if v % 360}:
+            self._page_rotations = new_rot
+            return
+        self._page_rotations = new_rot
         self._invalidate_and_relayout(preserve_pixmaps=False)
 
     def set_page_crops(self, crops: dict[int, tuple[float, float, float, float]]):
-        self._page_crops = dict(crops)
+        new_crops = dict(crops)
+        if new_crops == self._page_crops:
+            return
+        self._page_crops = new_crops
         self._invalidate_and_relayout(preserve_pixmaps=False)
 
     def set_page_order(self, order: list[int] | None):
-        self._page_order = list(order) if order is not None else None
+        new_order = list(order) if order is not None else None
+        if new_order == self._page_order:
+            return
+        self._page_order = new_order
         self._invalidate_and_relayout(preserve_pixmaps=False)
 
     def set_search_highlights(self, highlights: list, current: int = -1):
@@ -353,7 +366,9 @@ class _SelectCanvas(QWidget):
             if self._doc:
                 with contextlib.suppress(Exception):
                     self._doc.close()
-            doc = fitz.open(self._path)
+            from app.pdf_io import open_pdf
+
+            doc = open_pdf(self._path)
             if self._password and doc.needs_pass:
                 doc.authenticate(self._password)
             self._doc = doc

@@ -166,7 +166,9 @@ class _PageJob(QRunnable):
             import fitz
             from PySide6.QtGui import QImage, QPixmap as QP
 
-            doc = fitz.open(self._path)
+            from app.pdf_io import open_pdf
+
+            doc = open_pdf(self._path)
             if self._password:
                 doc.authenticate(self._password)
 
