@@ -19,6 +19,11 @@ else:
     _Base = object
 
 
+_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">"
+SVG_DOUBLE_UP = _SVG + '<polyline points="17 11 12 6 7 11"/><polyline points="17 18 12 13 7 18"/></svg>'
+SVG_DOUBLE_DOWN = _SVG + '<polyline points="7 13 12 18 17 13"/><polyline points="7 6 12 11 17 6"/></svg>'
+
+
 class PanelSearchPrintMixin(_Base):
     """Mixin for in-document text search bar and high-speed custom print dialog."""
 
@@ -44,7 +49,64 @@ class PanelSearchPrintMixin(_Base):
             self._search_input.setFocus()
             self._search_input.selectAll()
 
+    # The HTML preview has no PDF pages, so it uses the web view's own find.
+    def _find_in_html(self, query: str, backward: bool = False) -> None:
+        from PySide6.QtWebEngineCore import QWebEnginePage
+
+        page = self._html_view.page()
+        if not query:
+            page.findText("")  # removes the highlights
+            return
+
+        def found(result) -> None:
+            # Ignore a late answer for text that has since been changed or closed.
+            if self._search_bar.isVisible() and self._search_input.text().strip() == query:
+                self._search_lbl.setText(f"{result.activeMatch()} / {result.numberOfMatches()}")
+
+        flags = QWebEnginePage.FindFlag.FindBackward if backward else QWebEnginePage.FindFlag(0)
+        page.findText(query, flags, found)
+
+    def _jump_in_html(self, last: bool) -> None:
+        query = self._search_input.text().strip()
+        if not query:
+            return
+        page = self._html_view.page()
+        page.findText("")
+        # Move the page's cursor to the very start (or end), so the new search begins there.
+        edge = "document.body.childNodes.length" if last else "0"
+
+        def moved(_result) -> None:
+            if getattr(self, "_html_view", None) is not None and self._search_bar.isVisible():
+                self._find_in_html(query, backward=last)
+
+        self._jump_cb = moved
+        page.runJavaScript(f"getSelection().collapse(document.body, {edge});", 1, self._jump_cb)
+
+    def _search_first(self):
+        self._jump_to_match(last=False)
+
+    def _search_last(self):
+        self._jump_to_match(last=True)
+
+    def _jump_to_match(self, last: bool):
+        # A pending keystroke search would otherwise move away again right after the jump.
+        pending = self._search_debounce.isActive()
+        self._search_debounce.stop()
+        if getattr(self, "_html_view", None) is not None:
+            self._jump_in_html(last)
+            return
+        if pending or not self._search_results:
+            text = self._search_input.text().strip()
+            if text:
+                self._do_search(text)
+        total = sum(len(rects) for _, rects in self._search_results)
+        if total:
+            self._search_current = total - 1 if last else 0
+            self._update_search_highlight()
+
     def _close_search(self):
+        if getattr(self, "_html_view", None) is not None:
+            self._find_in_html("")
         self._search_bar.setVisible(False)
         self._search_results.clear()
         self._search_current = -1
@@ -55,6 +117,8 @@ class PanelSearchPrintMixin(_Base):
     def _on_search_text_changed(self, text: str):
         query = text.strip()
         if not query:
+            if getattr(self, "_html_view", None) is not None:
+                self._find_in_html("")
             self._search_debounce.stop()
             self._pending_search_query = ""
             self._search_results.clear()
@@ -72,6 +136,10 @@ class PanelSearchPrintMixin(_Base):
             self._do_search(query)
 
     def _do_search(self, query: str):
+        if getattr(self, "_html_view", None) is not None:
+            self._find_in_html(query)
+            return
+
         doc = self._fitz_doc
         if doc is None or getattr(doc, "is_closed", False):
             return
@@ -96,6 +164,10 @@ class PanelSearchPrintMixin(_Base):
         self._update_search_highlight()
 
     def _search_next(self):
+        if getattr(self, "_html_view", None) is not None:
+            self._search_debounce.stop()  # or Enter would be followed by a second jump
+            self._find_in_html(self._search_input.text().strip())
+            return
         if not self._search_results:
             text = self._search_input.text().strip()
             if text:
@@ -109,6 +181,10 @@ class PanelSearchPrintMixin(_Base):
         self._update_search_highlight()
 
     def _search_prev(self):
+        if getattr(self, "_html_view", None) is not None:
+            self._search_debounce.stop()
+            self._find_in_html(self._search_input.text().strip(), backward=True)
+            return
         if not self._search_results:
             return
         total = sum(len(rects) for _, rects in self._search_results)

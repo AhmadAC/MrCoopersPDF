@@ -1,5 +1,5 @@
 # app/mode_shortcuts.py
-"""MrCoopersPDF - Alt+T (Add Text), Alt+H (Area Highlight) and Alt+D (Draw) toggle shortcuts for the main window."""
+"""MrCoopersPDF - Alt+T (Add Text), Alt+H (Area Highlight), Alt+D (Draw) and Alt+L (Laser) toggle shortcuts."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ from PySide6.QtGui import QKeySequence, QShortcut
 
 from app.editor.tab_constants import _MODE_DRAW, _MODE_HIGHLIGHT_RECT, _MODE_SELECT, _MODE_TEXT
 from app.i18n import get_highlight_opacity
+from app.laser_pointer import toggle_laser_pointer
 
 ADD_TEXT_SEQ = "Alt+T"
 AREA_HIGHLIGHT_SEQ = "Alt+H"
 DRAW_SEQ = "Alt+D"
+LASER_SEQ = "Alt+L"
 
 
 def install_mode_shortcuts(win: Any) -> None:
@@ -27,6 +29,12 @@ def install_mode_shortcuts(win: Any) -> None:
         sc.setContext(Qt.ShortcutContext.WindowShortcut)
         sc.setAutoRepeat(False)
         sc.activated.connect(lambda w=win, f=fn: f(w))
+
+    # Application-wide so the laser also works inside the separate slide-show window.
+    laser = QShortcut(QKeySequence(LASER_SEQ), win)
+    laser.setContext(Qt.ShortcutContext.ApplicationShortcut)
+    laser.setAutoRepeat(False)
+    laser.activated.connect(lambda w=win: toggle_laser_pointer(w))
 
 
 def _active_editor(win: Any) -> Any:

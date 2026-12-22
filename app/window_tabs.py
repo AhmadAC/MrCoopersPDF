@@ -102,6 +102,11 @@ def _render_close_svg_pixmap(color: str, size: int = 18, dpr: float = 1.0) -> QP
     return pix
 
 
+def _tab_title(text: str) -> str:
+    """Tab label without the HTML extension; the tooltip still shows the full file name."""
+    return os.path.splitext(text)[0] if is_html(text) else text
+
+
 class _ViewerTabBar(QTabBar):
     """Custom tab bar supporting middle-click to close, left-click on active tab to toggle thumbnails, Ctrl+V paste pages, and double-click to open."""
 
@@ -114,8 +119,11 @@ class _ViewerTabBar(QTabBar):
         if callable(self.on_tabs_changed):
             self.on_tabs_changed()
 
+    def addTab(self, text: str) -> int:
+        return super().addTab(_tab_title(text))
+
     def setTabText(self, index: int, text: str) -> None:
-        super().setTabText(index, text)
+        super().setTabText(index, _tab_title(text))
         self._notify()
 
     def setTabToolTip(self, index: int, tip: str) -> None:

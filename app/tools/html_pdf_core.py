@@ -85,6 +85,7 @@ DEFAULTS = {
     "column_span_selectors": ".header-box, h1",
     "column_pages": "all",  # all | 3-5 | last 3 | 4- | 1,3-4
     "column_new_page": True,
+    "column_after_heading": "",  # heading text; columns start below it, "" = use column_pages
     "grid_columns": 0,  # 0 = leave the page's own grid alone
     # page numbers
     "page_numbers": False,
@@ -148,6 +149,28 @@ W.cleanup = function(){
     e.removeAttribute('data-pdf-gap-mb');
   });
   document.querySelectorAll('[data-pdf-grid]').forEach(function(e){e.removeAttribute('data-pdf-grid');});
+  document.querySelectorAll('[data-pdf-card]').forEach(function(e){e.removeAttribute('data-pdf-card');});
+};
+// A card or question must stay whole, whatever class names the page uses:
+// a box with a border on all four sides, or a block that holds answer controls directly.
+W._isCard = function(el){
+  if(!/^(DIV|SECTION|ARTICLE|FIELDSET)$/.test(el.tagName)) return false;
+  if(el.querySelector('h1, h2, section, article, table')) return false;  // a whole part of the page, not a card
+  var cs=getComputedStyle(el);
+  var boxed=['Top','Right','Bottom','Left'].every(function(side){
+    return cs['border'+side+'Style']!=='none' && parseFloat(cs['border'+side+'Width'])>0;
+  });
+  return boxed || Array.prototype.some.call(el.children,function(c){
+    return /^(BUTTON|INPUT|SELECT|TEXTAREA|LABEL)$/.test(c.tagName);
+  });
+};
+// Outer wrappers (depth 0) are never cards, or a bordered page sheet could not be split at all.
+W.markCards = function(){
+  if(!document.body) return;
+  document.body.querySelectorAll('div,section,article,fieldset').forEach(function(e){
+    if(e.parentElement!==document.body && W._isCard(e))
+      e.setAttribute('data-pdf-card','');
+  });
 };
 W.markGrids = function(){
   if(!document.body) return;
@@ -194,6 +217,7 @@ W.blocks = function(sel, avoidSel, spanSel){
         (tag==='DIV' || tag==='MAIN' || tag==='ARTICLE' || tag==='SECTION') &&
         isVertContainer &&
         !W._matchesAny(el, avoidSel) &&
+        !el.hasAttribute('data-pdf-card') &&
         !W._matchesAny(el, spanSel);
       if(canDescend){
         var ch=W._kids(el);
@@ -213,6 +237,7 @@ W.analyze = function(css, sel, grid, avoidSel, spanSel){
   W.cleanup();
   if(grid) W.markGrids();
   W.css(css);
+  W.markCards();
   var b=W.blocks(sel, avoidSel, spanSel);
   for(var i=0;i<b.length;i++){
     var el=b[i];
@@ -233,16 +258,44 @@ W.analyze = function(css, sel, grid, avoidSel, spanSel){
   }
   return b.length;
 };
-W.apply = function(css, sel, grid, runs, avoidSel, spanSel){
+W._headingText = function(el){ return (el.textContent||'').replace(/\s+/g,' ').trim(); };
+W._headings = function(){
+  if(!document.body) return [];
+  return Array.prototype.filter.call(
+    document.body.querySelectorAll('h1, h2, h3, .section-title'),
+    function(e){ return W._headingText(e) && !e.parentElement.closest('.section-title') && e.getClientRects().length; });
+};
+W.headings = function(){ return JSON.stringify(W._headings().map(W._headingText)); };
+// Wrap everything that follows the heading, level by level, leaving the heading itself full width.
+W.wrapAfter = function(title){
+  var h=W._headings().filter(function(e){ return W._headingText(e)===title; })[0];
+  if(!h) return false;
+  for(var node=h; node && node!==document.body; node=node.parentElement){
+    var p=node.parentNode, rest=[];
+    for(var n=node.nextSibling; n; n=n.nextSibling){
+      if(!/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(n.nodeName)) rest.push(n);
+    }
+    if(!rest.some(function(x){ return x.nodeType===1; })) continue;
+    if(/flex|grid/.test(getComputedStyle(p).display)) p.setAttribute('data-pdf-unflex','');
+    var w=document.createElement('div');
+    w.setAttribute('data-pdf-cols-wrap','');
+    p.insertBefore(w, rest[0]);
+    rest.forEach(function(x){ w.appendChild(x); });
+  }
+  return true;
+};
+W.apply = function(css, sel, grid, runs, avoidSel, spanSel, heading){
   W.cleanup();
   if(grid) W.markGrids();
   W.css(css);
+  W.markCards();
+  if(heading) return W.wrapAfter(heading);
   if(runs && runs.length){
     var b=W.blocks(sel, avoidSel, spanSel);
     var unflexed=[];
     runs.forEach(function(r){
       var s=Math.max(0, r[0]), e=Math.min(b.length-1, r[1]);
-      var i=s;
+      var i=s, first=null, last=null;
       while(i<=e){
         var p=b[i] ? b[i].parentNode : null;
         if(!p){ i++; continue; }
@@ -257,6 +310,8 @@ W.apply = function(css, sel, grid, runs, avoidSel, spanSel){
         var w=document.createElement('div');
         w.setAttribute('data-pdf-cols-wrap','');
         p.insertBefore(w, b[i]);
+        first=first||w;
+        last=w;
         for(var k=i; k<=j; k++){
           if(gap && parseFloat(getComputedStyle(b[k]).marginBottom)===0){
             b[k].setAttribute('data-pdf-gap-mb', b[k].style.marginBottom || '');
@@ -265,6 +320,10 @@ W.apply = function(css, sel, grid, runs, avoidSel, spanSel){
           w.appendChild(b[k]);
         }
         i=j+1;
+      }
+      if(first){
+        first.setAttribute('data-pdf-cols-first','');
+        last.setAttribute('data-pdf-cols-last','');
       }
     });
     unflexed.forEach(function(info){
@@ -336,6 +395,7 @@ def build_page_number_css(s: dict) -> str:
 def build_pdf_css(s: dict, mode: str = "normal") -> str:
     """mode: normal  = columns on `column_target` (all pages)
              scoped  = columns only inside generated [data-pdf-cols-wrap] sections
+             after   = columns only below the chosen heading, with no forced page breaks
              plain   = no columns at all
              analysis= no columns, no page numbers (used to measure page breaks)"""
     parts: list[str] = []
@@ -349,18 +409,20 @@ def build_pdf_css(s: dict, mode: str = "normal") -> str:
     if int(s["scale"]) != 100:
         parts.append(f"html {{ zoom: {int(s['scale']) / 100:.4f}; }}")
     cols = int(s["columns"])
-    if cols > 1 and mode in ("normal", "scoped"):
+    if cols > 1 and mode in ("normal", "scoped", "after"):
         if mode == "normal":
             target = s["column_target"].strip() or "body"
         else:
             target = "[data-pdf-cols-wrap]"
-        extra = ""
         if mode == "scoped" and s["column_new_page"]:
-            extra = " break-before: page; break-after: page;"
+            parts.append(
+                "[data-pdf-cols-first] { break-before: page; }\n"
+                "[data-pdf-cols-last] { break-after: page; }"
+            )
         parts.append(
             f"[data-pdf-unflex] {{ display: block !important; }}\n"
             f"{target} {{ display: block !important; column-count: {cols}; "
-            f"column-gap: {float(s['column_gap'])}mm; column-fill: balance;{extra} }}"
+            f"column-gap: {float(s['column_gap'])}mm; column-fill: balance; }}"
         )
         span = s["column_span_selectors"].strip().strip(",")
         if span:
@@ -378,6 +440,7 @@ def build_pdf_css(s: dict, mode: str = "normal") -> str:
             parts.append(
                 f"{sel} {{ break-inside: avoid; page-break-inside: avoid; }}"
             )
+        parts.append("[data-pdf-card] { break-inside: avoid; page-break-inside: avoid; }")
         parts.append(AVOID_BREAK_EXTRA)
     hide = s["hide_selectors"].strip().strip(",")
     if hide:

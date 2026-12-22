@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.viewer.html_preview import clear_html, is_html, show_html
+from app.viewer.panel_search_print import SVG_DOUBLE_DOWN, SVG_DOUBLE_UP
 from app.constants import ACCENT, TEXT_PRI, TEXT_SEC, _LQ, DESKTOP, OPEN_ALL_FILES_FILTER
 from app.pdf_io import open_pdf
 from app.pdf_password import authenticate_fitz
@@ -232,6 +233,8 @@ class PanelNavMixin(_Base):
         self._search_prev_btn.setIcon(svg_icon(SVG_CHEVRON_UP, color=c, size=15))
         self._search_next_btn.setIcon(svg_icon(SVG_CHEVRON_DOWN, color=c, size=15))
         self._search_close_btn.setIcon(svg_icon(SVG_CLOSE, color=c, size=14))
+        self._search_first_btn.setIcon(svg_icon(SVG_DOUBLE_UP, color=c, size=15))
+        self._search_last_btn.setIcon(svg_icon(SVG_DOUBLE_DOWN, color=c, size=15))
         link_style = self._recent_link_style(dark)
         for link in self._recent_links:
             link.setStyleSheet(link_style)

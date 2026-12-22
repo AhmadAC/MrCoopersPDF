@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTextEdit
 )
 
+from app.viewer.panel_search_print import SVG_DOUBLE_DOWN, SVG_DOUBLE_UP
 from app.viewer.html_preview import clear_html
 from app.view_memory import install_viewer_view_memory
 from app.constants import TEXT_SEC
@@ -310,11 +311,27 @@ class PdfViewerPanel(PanelHistoryMixin, PanelPageOpsMixin, PanelSearchPrintMixin
         self._search_close_btn.setToolTip(t("search.close"))
         self._search_close_btn.setAccessibleName(t("search.close"))
         self._search_close_btn.clicked.connect(self._close_search)
+        jump_buttons = []
+        for icon, key, jump in (
+            (SVG_DOUBLE_UP, "search.first", self._search_first),
+            (SVG_DOUBLE_DOWN, "search.last", self._search_last),
+        ):
+            btn = QPushButton()
+            btn.setIcon(svg_icon(icon, color=TEXT_SEC, size=15))
+            btn.setFixedSize(28, 28)
+            btn.setObjectName("viewer_nav_btn")
+            btn.setToolTip(t(key))
+            btn.setAccessibleName(t(key))
+            btn.clicked.connect(jump)
+            jump_buttons.append(btn)
+        self._search_first_btn, self._search_last_btn = jump_buttons
         sb_lay.addWidget(self._search_input, 1)
         sb_lay.addWidget(self._search_lbl)
         sb_lay.addWidget(self._search_prev_btn)
         sb_lay.addWidget(self._search_next_btn)
         sb_lay.addWidget(self._search_close_btn)
+        sb_lay.addWidget(self._search_first_btn)
+        sb_lay.addWidget(self._search_last_btn)
         self._search_bar.setVisible(False)
         layout.addWidget(self._search_bar)
         self._search_results: list[tuple[int, list]] = []

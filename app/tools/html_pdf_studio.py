@@ -454,6 +454,14 @@ class HtmlToPdfDialog(QDialog):
             "Force every top-level CSS grid (card grids etc.) to this many columns"
         )
         self.cb_grid.currentIndexChanged.connect(lambda i: self._set("grid_columns", int(i)))
+        self.cb_heading = SafeComboBox()
+        self.cb_heading.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_heading.setMinimumContentsLength(18)
+        self.cb_heading.setToolTip(
+            "Keep everything down to this heading as it is, and start the columns below it"
+        )
+        self.cb_heading.addItem("Off (use page numbers)", "")
+        self.cb_heading.currentIndexChanged.connect(lambda _: self._on_heading_picked())
         self.ed_col_pages = QLineEdit()
         self.ed_col_pages.setPlaceholderText("all  |  3-5  |  last 3  |  4-  |  1,3-4")
         self.ed_col_pages.setToolTip(
@@ -478,6 +486,7 @@ class HtmlToPdfDialog(QDialog):
         self.ed_col_span.setToolTip("Elements that stretch across all columns")
         self.ed_col_span.textChanged.connect(lambda v: self._set("column_span_selectors", v))
         fc.addRow("Page columns (1-3)", self.sp_cols)
+        fc.addRow("Start columns after", self.cb_heading)
         fc.addRow("Apply to pages", self.ed_col_pages)
         fc.addRow(self.chk_col_newpage)
         fc.addRow("Card-grid columns", self.cb_grid)
@@ -831,12 +840,40 @@ class HtmlToPdfDialog(QDialog):
         self._load_gen += 1
         self._ana = None
         self._ana_key = None
+        self._list_headings()
         self._render_timer.start(350)
 
     # -------------------------------------------------------------- render
     def schedule_render(self) -> None:
         self._render_timer.start()
         self.status_label.setText("Updating preview...")
+
+    def _on_heading_picked(self) -> None:
+        title = self.cb_heading.currentData() or ""
+        self.ed_col_pages.setEnabled(not title)
+        self.chk_col_newpage.setEnabled(not title)
+        self._set("column_after_heading", title)
+
+    def _after_heading(self) -> str:
+        return self.s["column_after_heading"] if int(self.s["columns"]) > 1 else ""
+
+    def _list_headings(self) -> None:
+        def got(result):
+            if not isValid(self):
+                return
+            titles = json.loads(result or "[]")
+            saved = self.s["column_after_heading"]
+            self.cb_heading.blockSignals(True)
+            self.cb_heading.clear()
+            self.cb_heading.addItem("Off (use page numbers)", "")
+            for title in dict.fromkeys(titles):
+                self.cb_heading.addItem(title, title)
+            self.cb_heading.setCurrentIndex(max(0, self.cb_heading.findData(saved)))
+            self.cb_heading.blockSignals(False)
+            self._on_heading_picked()  # drops a saved heading that this file doesn't have
+
+        self._headings_cb = got
+        self.render_page.runJavaScript(JS_LIB + "window.__pdfs.headings();", 0, self._headings_cb)
 
     def _is_scoped(self) -> bool:
         return int(self.s["columns"]) > 1 and not spec_is_all(self.s["column_pages"])
@@ -846,7 +883,7 @@ class HtmlToPdfDialog(QDialog):
         span_sel = self.s["column_span_selectors"].strip().strip(",")
         return avoid_sel, span_sel
 
-    def _js_apply(self, css: str, runs) -> str:
+    def _js_apply(self, css: str, runs, heading: str = "") -> str:
         mark = int(self.s["grid_columns"]) > 0
         avoid_sel, span_sel = self._block_selectors()
         return (
@@ -854,7 +891,7 @@ class HtmlToPdfDialog(QDialog):
             + f"window.__pdfs.apply({json.dumps(css)}, "
             f"{json.dumps(self.s['column_target'].strip() or 'body')}, "
             f"{'true' if mark else 'false'}, {json.dumps(runs)}, "
-            f"{json.dumps(avoid_sel)}, {json.dumps(span_sel)});"
+            f"{json.dumps(avoid_sel)}, {json.dumps(span_sel)}, {json.dumps(heading)});"
         )
 
     def _start_render(self) -> None:
@@ -872,7 +909,7 @@ class HtmlToPdfDialog(QDialog):
             QWebEngineSettings.WebAttribute.PrintElementBackgrounds,
             bool(self.s["print_backgrounds"]),
         )
-        if self._is_scoped():
+        if self._is_scoped() and not self._after_heading():
             self._run_analysis()
         else:
             self._apply_final(None)
@@ -972,14 +1009,18 @@ class HtmlToPdfDialog(QDialog):
 
     def _apply_final(self, runs) -> None:
         self._stage = "final"
-        if runs is None:
+        heading = self._after_heading()
+        if heading:
+            mode = "after"
+            self._col_note = f"{int(self.s['columns'])} columns after '{heading}'"
+        elif runs is None:
             mode = "normal"
         elif runs:
             mode = "scoped"
         else:
             mode = "plain"
         css = build_pdf_css(self.s, mode)
-        js = self._js_apply(css, runs or None)
+        js = self._js_apply(css, runs or None, heading)
         token = self._render_token
 
         def done(_r):
