@@ -775,6 +775,17 @@ class CanvasPainter:
             else None
         )
 
+        # Blank the page text behind the open editor, so it can never show through as a second copy.
+        # A newly added text box has nothing under it (unless it was baked into the page as a back layer).
+        if (
+            _inline is not None and _inline.mode == "edit" and _inline.edit.isVisible() and _inline.span
+            and 0 <= _inline.page_idx < len(canvas._page_offsets)
+            and (editing_ov is None or editing_ov.get("type") != "text" or editing_ov.get("_z_back"))
+        ):
+            bx0, by0, bx1, by1 = _inline.span["bbox"]
+            top = canvas._page_offsets[_inline.page_idx][0]
+            p.fillRect(QRectF(bx0 * z, top + by0 * z, (bx1 - bx0) * z, (by1 - by0) * z), QColor("#FFFFFF"))
+
         for ov_idx, e in enumerate(canvas._overlays):
             if e.get("_deleted"):
                 continue

@@ -611,6 +611,15 @@ class CanvasInlineTextManager:
     def begin_edit(self, span: dict, page_idx: int, target_overlay: dict | None = None, click_pos=None):
         if self.edit.isVisible():
             self.commit()
+        if target_overlay is None:
+            old = self._replacement_for(span, page_idx)
+            if old is not None:
+                # The PDF text here was already deleted, moved or retyped: never open the original again.
+                moved = bool(old.get("_orig_rect")) and any(
+                    abs(float(a) - float(b)) > 0.5 for a, b in zip(old["_orig_rect"][:2], old["bbox"][:2]))
+                if not (old.get("_deleted") or moved):
+                    self.canvas._event_handler._begin_inline_edit_for_overlay(old, click_pos=click_pos)
+                return
         self.mode = "edit"
         self.span = dict(span)
         self.target_overlay = target_overlay
@@ -674,6 +683,21 @@ class CanvasInlineTextManager:
             if k in self.span:
                 started_fmt[k] = self.span[k]
         self.canvas.text_edit_started.emit(started_fmt)
+
+    def _replacement_for(self, span: dict, page_idx: int) -> dict | None:
+        """The text_edit that has already replaced the PDF text under span, if any (live ones first)."""
+        area = fitz.Rect(span["bbox"])
+        found = None
+        for ov in self.canvas._overlays:
+            if ov.get("type") != "text_edit" or ov.get("page") != page_idx or "bbox" not in ov:
+                continue
+            common = fitz.Rect(ov.get("_orig_rect") or ov["bbox"]) & area
+            if common.is_empty or common.get_area() <= 0.5 * area.get_area():
+                continue
+            found = ov
+            if not ov.get("_deleted"):
+                break
+        return found
 
     def begin_insert(
         self,
@@ -1262,7 +1286,7 @@ class CanvasInlineTextManager:
 
             if target_ov is not None and target_ov in self.canvas._overlays:
                 from app.editor.canvas_overlay1 import snapshot_overlay
-                if target_ov.get("type") == "text" and not new_text.strip():
+                if target_ov.get("type") in ("text", "text_edit") and not new_text.strip():
                     idx = self.canvas._overlays.index(target_ov)
                     self.canvas._selected_overlay_idx = idx
                     self.canvas.delete_selected_overlay()

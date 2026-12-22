@@ -67,7 +67,8 @@ class CanvasPressReleaseMixin:
             if ov.get("_deleted") or not ov.get("_visible", True):
                 continue
             if c._overlay_mgr.is_pos_inside_overlay(idx, pos):
-                if ov.get("type") in ("text", "text_edit") and not ov.get("_existing"):
+                # A text_edit is always the user's own text, even after delete + undo marked it _existing.
+                if ov.get("type") == "text_edit" or (ov.get("type") == "text" and not ov.get("_existing")):
                     return idx, ov
                 return None
         return None

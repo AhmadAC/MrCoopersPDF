@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +20,7 @@ from app.editor.overlay_geometry import (
 )
 from app.i18n import set_highlight_opacity
 
+_log = logging.getLogger(__name__)
 
 class OverlayActionsMixin:
     """Mixin providing signature placement, deletion, duplication, z-order, rotation, flip, and opacity operations."""
@@ -100,6 +102,12 @@ class OverlayActionsMixin:
             idx = c._selected_overlay_idx
             overlay = c._overlays[idx]
             page_idx = overlay.get("page", 0)
+            # A text_edit replaces original PDF text. Dropping it would bring that text back,
+            # so keep it as a deletion, the same as any other content already in the PDF.
+            if any(o.get("type") == "text_edit" for o in (overlay, *overlay.get("children", []))):
+                overlay["_existing"] = True
+            _log.info("[DELETE] page=%d type=%s existing=%s text=%r", page_idx, overlay.get("type"),
+                      bool(overlay.get("_existing")), overlay.get("new_text", overlay.get("text", "")))
             if overlay.get("_existing"):
                 overlay["_deleted"] = True
                 overlay["_dirty"] = True

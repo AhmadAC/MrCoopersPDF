@@ -23,7 +23,13 @@ class TabOverlayActionsMixin(_Base):
         def _sync_thumbnails(self, affected_pages: set[int] | list[int] | None = None) -> None: ...
 
     def _on_text_edit_committed(self, page_idx: int, edit: dict):
+        replaces_text = edit.get("type") == "text_edit"
+        if replaces_text and not str(edit.get("new_text", "")).strip():
+            edit["_deleted"] = True  # emptied: a deletion, not an invisible box that can still be clicked
         self._add(edit)
+        if replaces_text:
+            # Redraw now, or the original stays on screen until something else refreshes the page.
+            self._canvas.refresh_pages({page_idx})
         if hasattr(self, "_sync_thumbnails"):
             self._sync_thumbnails({page_idx})
 

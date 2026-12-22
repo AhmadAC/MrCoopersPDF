@@ -267,7 +267,7 @@ class TabHistoryManager:
     def handle_overlay_deleted(self, idx: int, edit: dict) -> None:
         self.redo_stack.clear()
         if edit.get("_existing"):
-            was_dirty = any(act.get("edit") is edit for act in self._undo_stack)
+            was_dirty = edit.get("type") == "text_edit" or any(act.get("edit") is edit for act in self._undo_stack)
             edit["_deleted"] = True
             edit["_dirty"] = True
             if edit.get("type") == "group":
