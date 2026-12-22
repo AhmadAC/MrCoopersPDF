@@ -185,8 +185,17 @@ class TabImport(BasePage):
             self.drop_out.set_path(base + ".pdf")
 
     def _on_files_dropped(self, paths: list[str]):
+        self._add_chosen(paths)
+
+    def _add_chosen(self, paths: list[str]):
+        """Add user-chosen files; the first HTML file opens the HTML to PDF converter instead."""
+        studio = getattr(self.window(), "_open_html_studio", None)
+        html = next((p for p in paths if p.lower().endswith((".html", ".htm", ".xhtml"))), "")
         for p in paths:
-            self._add_file_path(p)
+            if not (callable(studio) and p == html):
+                self._add_file_path(p)
+        if callable(studio) and html:
+            studio(os.path.abspath(html))
 
     def _pick_files(self):
         paths, _ = QFileDialog.getOpenFileNames(
@@ -195,8 +204,7 @@ class TabImport(BasePage):
             DESKTOP,
             _ALL_SUPPORTED_FILTER,
         )
-        for p in paths:
-            self._add_file_path(p)
+        self._add_chosen(paths)
 
     def _remove_selected_files(self):
         for item in self._file_list.selectedItems():

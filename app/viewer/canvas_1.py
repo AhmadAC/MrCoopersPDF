@@ -19,6 +19,7 @@ from app.highlight_colors import COLOR_SHORTCUTS
 from app.i18n import _CONFIG_PATH, _update_config, get_highlight_opacity
 from app.viewer.canvas_interaction import CanvasInteractionHandler
 from app.viewer.canvas_painter import CanvasPainter
+from app.viewer.pinyin_hover import PinyinHover
 from app.viewer.canvas_worker import (
     _BUFFER_PGS,
     _MAX_THREADS,
@@ -115,6 +116,7 @@ class _SelectCanvas(QWidget):
         self._render_signals = _RenderSignals()
         self._render_signals.page_ready.connect(self._on_page_ready)
         self._interaction = CanvasInteractionHandler(self)
+        self._pinyin_hover = PinyinHover(self)
 
         self._render_debounce_timer = QTimer(self)
         self._render_debounce_timer.setSingleShot(True)

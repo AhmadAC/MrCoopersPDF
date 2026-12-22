@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTextEdit
 )
 
+from app.viewer.html_preview import clear_html
 from app.view_memory import install_viewer_view_memory
 from app.constants import TEXT_SEC
 from app.i18n import t, _CONFIG_PATH
@@ -367,6 +368,7 @@ class PdfViewerPanel(PanelHistoryMixin, PanelPageOpsMixin, PanelSearchPrintMixin
 
     def close_doc(self) -> None:
         """Close document, release file handles, stop workers, and clear cached state."""
+        clear_html(self)
         self._cancel_print_job()
         if hasattr(self, "_canvas"):
             self._canvas.close_doc()

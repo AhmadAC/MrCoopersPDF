@@ -38,8 +38,10 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from app.nav_config import _NAV_KEYS
+from app.viewer.html_preview import is_html
 from app.constants import ACCENT, TEXT_PRI, _LP, _LQ
-from app.i18n import add_recent_file, t
+from app.i18n import _update_config, add_recent_file, t
 from app.tools.import_pdf import convert_file_to_pdf
 from app.utils import (
     SVG_CLOSE,
@@ -77,8 +79,6 @@ else:
 
 __all__ = ["_ViewerTabBar", "WindowTabsMixin"]
 
-_HTML_EXTS = (".html", ".htm", ".xhtml")
-
 _TAB_CLOSE_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
 <path d="M5.75 5.75l6.5 6.5M12.25 5.75l-6.5 6.5" fill="none" stroke="{color}" stroke-width="1.5" stroke-linecap="round"/>
 </svg>"""
@@ -107,6 +107,33 @@ class _ViewerTabBar(QTabBar):
 
     active_tab_clicked = Signal()
 
+    # Plain callback (not a Qt signal) so it still fires while signals are blocked.
+    on_tabs_changed: Any = None
+
+    def _notify(self) -> None:
+        if callable(self.on_tabs_changed):
+            self.on_tabs_changed()
+
+    def setTabText(self, index: int, text: str) -> None:
+        super().setTabText(index, text)
+        self._notify()
+
+    def setTabToolTip(self, index: int, tip: str) -> None:
+        super().setTabToolTip(index, tip)
+        self._notify()
+
+    def setCurrentIndex(self, index: int) -> None:
+        super().setCurrentIndex(index)
+        self._notify()
+
+    def moveTab(self, from_idx: int, to_idx: int) -> None:
+        super().moveTab(from_idx, to_idx)
+        self._notify()
+
+    def tabRemoved(self, index: int) -> None:
+        super().tabRemoved(index)
+        self._notify()
+
     def tabInserted(self, index: int) -> None:
         super().tabInserted(index)
         btn = QPushButton(self)
@@ -119,6 +146,7 @@ class _ViewerTabBar(QTabBar):
         self._update_close_btn_icon(btn)
         btn.clicked.connect(lambda _=False, b=btn: self._on_close_btn_clicked(b))
         self.setTabButton(index, QTabBar.ButtonPosition.RightSide, btn)
+        self._notify()
 
     def _update_close_btn_icon(self, btn: QPushButton, dark: bool | None = None) -> None:
         if dark is None:
@@ -597,6 +625,71 @@ class WindowTabsMixin(_Base):
             if self._viewer_stack.indexOf(cur_viewer) != -1:
                 self._viewer_stack.setCurrentWidget(cur_viewer)
 
+    def _toggle_vertical_tabs(self) -> None:
+        """Switch between the top tab strip and the left-hand vertical tab list."""
+        self._set_vertical_tabs(not getattr(self, "_vertical_tabs_enabled", False))
+
+    def _open_import_menu(self) -> None:
+        """Ctrl+I: open the Import tool."""
+        for i, (key, _icon, _cls) in enumerate(_NAV_KEYS):
+            if key == "nav.import":
+                if getattr(self, "_current_tool", -1) != i:
+                    self._activate_tool(i)
+                return
+
+    def _cycle_tab(self, step: int) -> None:
+        """Alt+Arrow: select the previous/next open tab (wraps around) while vertical tabs are on."""
+        count = self._tab_bar.count()
+        if getattr(self, "_vertical_tabs_enabled", False) and count > 1:
+            self._tab_bar.setCurrentIndex((self._tab_bar.currentIndex() + step) % count)
+
+    def _toggle_tab_pane(self) -> None:
+        """Show or hide the vertical tab pane (Alt+B); turns vertical tabs on if they are off."""
+        if not getattr(self, "_vertical_tabs_enabled", False):
+            self._set_vertical_tabs(True)
+            return
+        hidden = not getattr(self, "_vtab_pane_hidden", False)
+        self._set_vertical_tabs(True, pane_hidden=hidden)
+
+    def _set_vertical_tabs(self, enabled: bool, persist: bool = True, pane_hidden: bool = False) -> None:
+        self._vertical_tabs_enabled = bool(enabled)
+        self._vtab_pane_hidden = bool(pane_hidden)
+        if hasattr(self, "_sb"):
+            self._sb.set_pane_state(self._vertical_tabs_enabled and not pane_hidden, self._dark_mode)
+        if hasattr(self, "_workspace_bar"):
+            self._workspace_bar.set_vertical_tabs_active(self._vertical_tabs_enabled, self._dark_mode)
+        self._update_tab_bar_visibility()
+        if persist:
+            with contextlib.suppress(Exception):
+                _update_config(
+                    lambda cfg: cfg.update(vertical_tabs=bool(enabled), vertical_tabs_hidden=bool(pane_hidden))
+                )
+            if not enabled:
+                self._set_status("Vertical tabs off")
+            else:
+                self._set_status("Vertical tab pane hidden (Alt+B)" if pane_hidden else "Vertical tabs on")
+
+        def _relayout() -> None:
+            for v in self._viewers:
+                fn = getattr(v._canvas, "_on_viewport_resized", None)
+                if callable(fn) and v.isVisible():
+                    fn()
+
+        QTimer.singleShot(50, _relayout)
+
+    def _on_tab_moved(self, from_idx: int, to_idx: int) -> None:
+        """Keep the viewer list in step when a top tab is dragged to a new position."""
+        if not (0 <= from_idx < len(self._viewers) and 0 <= to_idx < len(self._viewers)):
+            return
+        v = self._viewers.pop(from_idx)
+        self._viewers.insert(to_idx, v)
+        # In split view the right-hand viewer is not inside the stack.
+        if self._viewer_stack.indexOf(v) != -1:
+            current = self._viewer_stack.currentWidget()
+            self._viewer_stack.removeWidget(v)
+            self._viewer_stack.insertWidget(min(to_idx, self._viewer_stack.count()), v)
+            self._viewer_stack.setCurrentWidget(current)
+
     def _on_active_tab_clicked(self) -> None:
         toggle_fn = getattr(self, "_toggle_pages_sidebar", None)
         if callable(toggle_fn):
@@ -649,13 +742,21 @@ class WindowTabsMixin(_Base):
             self._tab_bar.setVisible(False)
             if hasattr(self, "_tab_bar_container"):
                 self._tab_bar_container.setVisible(False)
+            if hasattr(self, "_vertical_tabs"):
+                self._vertical_tabs.setVisible(False)
         else:
             has_multiple = len(self._viewers) > 1
             has_open_doc = any(bool(v.current_path()) for v in self._viewers)
             show_bar = has_multiple or has_open_doc or getattr(self, "_split_active", False)
-            self._tab_bar.setVisible(show_bar)
+            vertical = getattr(self, "_vertical_tabs_enabled", False)
+            self._tab_bar.setVisible(show_bar and not vertical)
             if hasattr(self, "_tab_bar_container"):
-                self._tab_bar_container.setVisible(show_bar)
+                self._tab_bar_container.setVisible(show_bar and not vertical)
+            if hasattr(self, "_vertical_tabs"):
+                show_pane = show_bar and vertical and not getattr(self, "_vtab_pane_hidden", False)
+                self._vertical_tabs.setVisible(show_pane)
+                if show_pane:
+                    self._vertical_tabs.schedule_refresh()
         if hasattr(self, "_sync_edit_dirty_indicator"):
             self._sync_edit_dirty_indicator()
         elif hasattr(self, "_update_breadcrumb"):
@@ -765,7 +866,7 @@ class WindowTabsMixin(_Base):
         else:
             if edit_w is not None and not getattr(edit_w, "_is_lazy_placeholder", False) and getattr(self, "_current_tool", -1) == edit_idx:
                 auto_fn = getattr(edit_w, "auto_load", None)
-                if callable(auto_fn):
+                if callable(auto_fn) and not is_html(new_path):
                     auto_fn(new_path)
             if hasattr(self, "setWindowTitle") and new_v:
                 doc_name = os.path.basename(getattr(new_v, "_original_doc_path", "") or new_path)
@@ -806,7 +907,7 @@ class WindowTabsMixin(_Base):
                 tool_w = self.stack.widget(self._current_tool)
                 cur_path = viewer.current_path()
                 fn = getattr(tool_w, "auto_load", None)
-                if cur_path and callable(fn):
+                if cur_path and callable(fn) and not is_html(cur_path):
                     fn(cur_path)
             elif hasattr(self, "_setup_zoom_bar"):
                 self._setup_zoom_bar(True, canvas=viewer._canvas)
@@ -814,8 +915,13 @@ class WindowTabsMixin(_Base):
             if hasattr(self, "_sync_edit_dirty_indicator"):
                 self._sync_edit_dirty_indicator()
 
-    def _on_tab_context_menu(self, point: QPoint) -> None:
-        tab_idx = self._tab_bar.tabAt(point)
+    def _on_tab_context_menu(
+        self, point: QPoint, tab_idx: int | None = None, global_pos: QPoint | None = None
+    ) -> None:
+        if tab_idx is None:
+            tab_idx = self._tab_bar.tabAt(point)
+        if global_pos is None:
+            global_pos = self._tab_bar.mapToGlobal(point)
         if tab_idx < 0:
             return
         viewer = self._viewers[tab_idx]
@@ -832,6 +938,11 @@ class WindowTabsMixin(_Base):
         act_manage = menu.addAction(
             svg_icon(SVG_MANAGE_TABS, color=ACCENT, size=15),
             "Manage & Switch Tabs...\tCtrl+Shift+T",
+        )
+        act_vertical = menu.addAction(
+            "Turn Off Vertical Tabs\tCtrl+Shift+B"
+            if getattr(self, "_vertical_tabs_enabled", False)
+            else "Turn On Vertical Tabs\tCtrl+Shift+B"
         )
         menu.addSeparator()
 
@@ -914,8 +1025,10 @@ class WindowTabsMixin(_Base):
             if has_disk_file:
                 act_delete_disk = menu.addAction(svg_icon(SVG_TRASH, color="#EF4444", size=15), "Delete From Disk")
 
-        chosen = menu.exec(self._tab_bar.mapToGlobal(point))
-        if chosen == act_manage:
+        chosen = menu.exec(global_pos)
+        if chosen == act_vertical:
+            self._toggle_vertical_tabs()
+        elif chosen == act_manage:
             self._show_manage_tabs_dialog()
         elif act_split_screen and chosen == act_split_screen:
             if tab_idx != self._tab_bar.currentIndex():
@@ -1051,7 +1164,7 @@ class WindowTabsMixin(_Base):
                 if getattr(self, "_current_tool", -1) >= 0:
                     tool_w = self.stack.widget(self._current_tool)
                     fn = getattr(tool_w, "auto_load", None)
-                    if callable(fn):
+                    if callable(fn) and not is_html(norm_path):
                         fn(norm_path)
                 reloaded = True
                 break
@@ -1070,16 +1183,6 @@ class WindowTabsMixin(_Base):
             return None
         norm_path = os.path.normpath(os.path.abspath(path))
 
-        if norm_path.lower().endswith(_HTML_EXTS):
-            add_recent_file(norm_path)
-            for v in getattr(self, "_viewers", []):
-                ref = getattr(v, "_refresh_recents", None)
-                if callable(ref):
-                    with contextlib.suppress(Exception):
-                        ref()
-            self._open_html_studio(norm_path)
-            return None
-
         for i, v in enumerate(self._viewers):
             orig_p = getattr(v, "_original_doc_path", "")
             curr_p = v.current_path()
@@ -1092,7 +1195,7 @@ class WindowTabsMixin(_Base):
                 if getattr(self, "_current_tool", -1) >= 0:
                     tool_w = self.stack.widget(self._current_tool)
                     fn = getattr(tool_w, "auto_load", None)
-                    if callable(fn):
+                    if callable(fn) and not is_html(curr_p or orig_p):
                         fn(curr_p or orig_p)
                 if hasattr(self, "_sync_edit_dirty_indicator"):
                     self._sync_edit_dirty_indicator()
@@ -1110,7 +1213,7 @@ class WindowTabsMixin(_Base):
         temp_pdf = None
         target_load_path = norm_path
 
-        if not is_pdf:
+        if not is_pdf and not is_html(norm_path):  # HTML is previewed, not converted
             try:
                 if hasattr(self, "_set_status"):
                     self._set_status(f"Converting {os.path.basename(norm_path)} to PDF...")
@@ -1152,7 +1255,7 @@ class WindowTabsMixin(_Base):
         if getattr(self, "_current_tool", -1) >= 0:
             tool_w = self.stack.widget(self._current_tool)
             fn = getattr(tool_w, "auto_load", None)
-            if callable(fn):
+            if callable(fn) and not is_html(target_load_path):
                 fn(target_load_path)
 
         if hasattr(self, "_sync_edit_dirty_indicator"):

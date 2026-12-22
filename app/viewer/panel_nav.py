@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMenu,
 )
 
+from app.viewer.html_preview import clear_html, is_html, show_html
 from app.constants import ACCENT, TEXT_PRI, TEXT_SEC, _LQ, DESKTOP, OPEN_ALL_FILES_FILTER
 from app.pdf_io import open_pdf
 from app.pdf_password import authenticate_fitz
@@ -557,11 +558,10 @@ class PanelNavMixin(_Base):
 
         path = resolved
 
-        if not _is_history_step and path.lower().endswith((".html", ".htm", ".xhtml")):
-            win: Any = self.window()
-            if win and hasattr(win, "_load_and_track"):
-                win._load_and_track(path)
-                return
+        if not _is_history_step and is_html(path):
+            show_html(self, os.path.abspath(path))
+            return
+        clear_html(self)
 
         is_pdf_format = path.lower().endswith(".pdf")
         if not is_pdf_format:

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.viewer.html_preview import is_html
 from app.i18n import t
 from app.nav_config import NAV_ITEMS, _NAV_KEYS
 
@@ -113,7 +114,7 @@ class WindowToolsRouterMixin(_Base):
             if hasattr(widget, "_pdf_password"):
                 setattr(widget, "_pdf_password", viewer_pwd)
             fn = getattr(widget, "auto_load", None)
-            if callable(fn):
+            if callable(fn) and not is_html(path):
                 fn(path)
 
         pane_fn = getattr(widget, "set_options_pane_visible", None)

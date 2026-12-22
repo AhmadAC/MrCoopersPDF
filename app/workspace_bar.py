@@ -38,6 +38,13 @@ from app.utils import (
 )
 
 
+SVG_VERTICAL_TABS = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+    '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M10 3v18M5 7h3M5 11h3M5 15h3"/></svg>'
+)
+
+
 class ElidedLabel(QLabel):
     """QLabel that elides text in the middle when horizontal space is constrained and copies path on single left-click."""
 
@@ -158,6 +165,15 @@ class WorkspaceBar(QWidget):
         self._manage_tabs_btn.setIconSize(QSize(15, 15))
         _a11y(self._manage_tabs_btn, "Manage & Switch Tabs (Ctrl+Shift+T)")
         layout.addWidget(self._manage_tabs_btn)
+
+        self._vtabs_active = False
+        self._vtabs_btn = QPushButton()
+        self._vtabs_btn.setIcon(svg_icon(SVG_VERTICAL_TABS, color=TEXT_PRI, size=15))
+        self._vtabs_btn.setObjectName("viewer_nav_btn")
+        self._vtabs_btn.setFixedSize(28, 28)
+        self._vtabs_btn.setIconSize(QSize(15, 15))
+        _a11y(self._vtabs_btn, "Toggle Vertical Tabs (Ctrl+Shift+B)")
+        layout.addWidget(self._vtabs_btn)
 
         self._split_btn = QPushButton()
         self._ico_split = svg_icon(SVG_SPLIT_SCREEN, color=TEXT_PRI, size=15)
@@ -384,6 +400,11 @@ class WorkspaceBar(QWidget):
     def paintEvent(self, event):
         _paint_bg(self)
 
+    def set_vertical_tabs_active(self, active: bool, dark: bool):
+        self._vtabs_active = active
+        color = ACCENT if active else (TEXT_PRI if dark else _LP)
+        self._vtabs_btn.setIcon(svg_icon(SVG_VERTICAL_TABS, color=color, size=15))
+
     def set_split_active(self, active: bool, dark: bool):
         bar_color = TEXT_PRI if dark else _LP
         if active:
@@ -402,6 +423,7 @@ class WorkspaceBar(QWidget):
         self._sidebar_toggle_btn.setIcon(self._ico_bars)
         self._pages_toggle_btn.setIcon(self._ico_pages)
         self._manage_tabs_btn.setIcon(self._ico_manage_tabs)
+        self.set_vertical_tabs_active(self._vtabs_active, dark)
 
         win = self.window()
         is_split = getattr(win, "_split_active", False) if win else False

@@ -40,6 +40,7 @@ from app.window_actions import (
 )
 from app.window_pipeline import WindowPipelineMixin as _WindowPipelineMixin
 from app.window_tabs import _ViewerTabBar, WindowTabsMixin as _WindowTabsMixin
+from app.vertical_tabs import TabPaneStatusBar, VerticalTabPanel
 from app.workspace_bar import WorkspaceBar
 
 _NAV_ICON_CACHE: dict[tuple[str, str], QIcon] = {}
@@ -204,7 +205,8 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
 
         self._html_studio_dlg = None
 
-        self._sb = QStatusBar()
+        self._sb = TabPaneStatusBar()
+        self._sb.pane_btn.clicked.connect(lambda _=False: self._toggle_tab_pane())
         self.setStatusBar(self._sb)
         self._sb.showMessage(t("app.ready"))
         self.setAcceptDrops(True)
@@ -253,6 +255,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         self._pages_toggle_btn.clicked.connect(self._toggle_pages_sidebar)
         self._manage_tabs_btn.clicked.connect(self._show_manage_tabs_dialog)
         self._split_btn.clicked.connect(self._toggle_split_screen)
+        wb._vtabs_btn.clicked.connect(lambda _=False: self._toggle_vertical_tabs())
         self._right_pane_toggle_btn.clicked.connect(self._toggle_right_pane)
         self._open_pdf_btn.clicked.connect(self._open_pdf)
         self._open_pdf_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -476,6 +479,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         self._tab_bar.currentChanged.connect(self._on_tab_changed)
         self._tab_bar.tabCloseRequested.connect(self._close_tab)
         self._tab_bar.active_tab_clicked.connect(self._on_active_tab_clicked)
+        self._tab_bar.tabMoved.connect(self._on_tab_moved)
         self._tab_bar.setVisible(False)
         tab_row.addWidget(self._tab_bar, 1)
 
@@ -515,7 +519,20 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         content_v.setContentsMargins(0, 0, 0, 0)
         content_v.setSpacing(0)
         content_v.addWidget(self._tab_bar_container)
-        content_v.addWidget(self._splitter, 1)
+
+        # Vertical tab list sits left of the viewer/tool splitter (hidden unless enabled).
+        self._vertical_tabs_enabled = False
+        self._vertical_tabs = VerticalTabPanel(self, self._tab_bar)
+        self._vtab_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._vtab_splitter.setHandleWidth(2)
+        self._vtab_splitter.setChildrenCollapsible(False)
+        self._vtab_splitter.addWidget(self._vertical_tabs)
+        self._vtab_splitter.addWidget(self._splitter)
+        self._vtab_splitter.setStretchFactor(0, 0)
+        self._vtab_splitter.setStretchFactor(1, 1)
+        self._vtab_splitter.setSizes([230, 900])
+        self._vtab_splitter.splitterMoved.connect(lambda *_: self._vertical_tabs.save_width())
+        content_v.addWidget(self._vtab_splitter, 1)
 
         main_h.addWidget(self._sidebar)
         main_h.addWidget(self._content_area, 1)
@@ -546,6 +563,21 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         except Exception:
             pass
 
+        try:
+            with open(_CONFIG_PATH, "r", encoding="utf-8") as _cf:
+                _prefs = json.load(_cf)
+            width = int(_prefs.get("vertical_tabs_width", 230))
+            self._vtab_splitter.setSizes([max(150, min(480, width)), 900])
+            want_vertical = bool(_prefs.get("vertical_tabs", False))
+            pane_hidden = bool(_prefs.get("vertical_tabs_hidden", False))
+        except Exception:
+            want_vertical = False
+            pane_hidden = False
+        self._vtab_pane_hidden = pane_hidden
+        self._sb.set_pane_state(want_vertical and not pane_hidden, self._dark_mode)
+        self._workspace_bar.set_vertical_tabs_active(want_vertical, self._dark_mode)
+        self._vertical_tabs_enabled = want_vertical
+
         self._current_tool = -1
         self.nav.itemClicked.connect(self._on_nav_clicked)
         self._pipeline_state: dict[int, dict] = {}
@@ -555,6 +587,12 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         install_mode_shortcuts(self)
         QShortcut(QKeySequence("Ctrl+Shift+P"), self, self._show_command_palette)
         QShortcut(QKeySequence("Ctrl+Shift+T"), self, self._show_manage_tabs_dialog)
+        QShortcut(QKeySequence("Ctrl+Shift+B"), self, self._toggle_vertical_tabs)
+        QShortcut(QKeySequence("Ctrl+I"), self, self._open_import_menu)
+        sc_pane = QShortcut(QKeySequence("Alt+B"), self, self._toggle_tab_pane)
+        sc_pane.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        for seq, step in (("Alt+Up", -1), ("Alt+Left", -1), ("Alt+Down", 1), ("Alt+Right", 1)):
+            QShortcut(QKeySequence(seq), self, lambda s=step: self._cycle_tab(s))
 
         for seq, fn in (
             ("Ctrl+\\", self._toggle_split_screen),
@@ -605,6 +643,7 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
             elif idx < 18:
                 QShortcut(QKeySequence(f"Ctrl+Shift+{idx-8}"), self, lambda i=idx: self._activate_tool(i))
         self._fullscreen = False
+        self._update_tab_bar_visibility()
 
         if not self._dark_mode:
             self._apply_theme()
@@ -741,6 +780,13 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
                 "category": "Tabs",
                 "action": self._show_manage_tabs_dialog,
                 "shortcut": "Ctrl+Shift+T",
+                "icon": svg_for_name("manage-tabs", ACCENT, 18),
+            },
+            {
+                "name": "Toggle Vertical Tabs",
+                "category": "Tabs",
+                "action": self._toggle_vertical_tabs,
+                "shortcut": "Ctrl+Shift+B",
                 "icon": svg_for_name("manage-tabs", ACCENT, 18),
             },
             {

@@ -610,6 +610,8 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
             self._tab_bar.setVisible(False)
             if hasattr(self, "_tab_bar_container"):
                 self._tab_bar_container.setVisible(False)
+            if hasattr(self, "_vertical_tabs"):
+                self._vertical_tabs.setVisible(False)
             if body_h is not None:
                 body_h.setContentsMargins(0, 0, 0, 0)
             self.showFullScreen()
@@ -844,6 +846,11 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
         self._workspace_bar.update_theme(self._dark_mode, self._sidebar_collapsed)
         if hasattr(self, "_tab_bar") and hasattr(self._tab_bar, "update_theme"):
             self._tab_bar.update_theme(self._dark_mode)
+        if hasattr(self, "_vertical_tabs"):
+            self._vertical_tabs.update_theme(self._dark_mode)
+            self._sb.set_pane_state(
+                self._vertical_tabs_enabled and not self._vtab_pane_hidden, self._dark_mode
+            )
         for r in range(self.nav.count()):
             it = self.nav.item(r)
             if it:
