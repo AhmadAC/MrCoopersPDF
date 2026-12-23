@@ -13,7 +13,7 @@ from app.constants import ACCENT, TEXT_SEC
 from app.i18n import t
 from app.editor.canvas_overlay1 import overlay_pdf_rect, rects_close
 from app.editor.canvas_render1 import _NOTE_ICON_SIZE, _load_overlay_pixmap
-from app.editor.canvas_text1 import build_canvas_qfont
+from app.editor.canvas_text1 import build_canvas_qfont, qt_fit_scale
 
 
 def _to_qcolor(c) -> QColor:
@@ -599,10 +599,11 @@ def _paint_overlay_body(
             fname = e.get("font", "Helvetica")
             sz = float(e.get("font_size", e.get("size", 12)))
             flags = int(e.get("flags", 0) or 0)
+            fit = qt_fit_scale(canvas, e, fname, bool(flags & 16), bool(flags & 2))
             fnt = build_canvas_qfont(
                 canvas,
                 fname,
-                sz,
+                sz * fit,
                 z,
                 bold=bool(flags & 16),
                 italic=bool(flags & 2),

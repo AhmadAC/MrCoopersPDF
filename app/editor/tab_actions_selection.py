@@ -10,6 +10,7 @@ import fitz
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
+from app.editor.font_fit import make_fit
 from app.editor.canvas_overlay1 import snapshot_overlay
 from app.editor.tab_constants import (
     _MODE_DRAW,
@@ -429,6 +430,11 @@ class TabSelectionActionsMixin(_Base):
                     target_span = dict(first)
                     target_span["bbox"] = [union_rect.x0, union_rect.y0, union_rect.x1, union_rect.y1]
                     target_span["text"] = combined_text
+                    # Size reference for a substitute font: the longest single line of the selection.
+                    widest = max(matched_spans, key=lambda sp: sp["bbox"][2] - sp["bbox"][0])
+                    target_span.update(make_fit(
+                        widest.get("text", ""), widest["bbox"],
+                        float(first.get("size") or 0), first.get("font", "Helvetica")))
 
                 self._canvas.begin_inline_text_edit(target_span, page_idx)
                 return

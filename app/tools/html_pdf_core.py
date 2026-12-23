@@ -75,6 +75,7 @@ DEFAULTS = {
     "exact_colors": True,
     "flatten_chrome": True,
     "avoid_breaks": True,
+    "ignore_forced_breaks": True,  # drop the page's own "new page here" rules
     "avoid_break_selectors": DEFAULT_AVOID_BREAK_SELECTORS,
     "hide_selectors": "",
     "custom_css": "/* Extra CSS applied only to the PDF */\n",
@@ -109,7 +110,9 @@ body > div, body > main, body > article, body > section {
 """.strip()
 
 AVOID_BREAK_EXTRA = """
-h1, h2, h3, h4, h5, h6, .section-title { break-after: avoid; page-break-after: avoid; }
+:is(h1, h2, h3, h4, h5, h6, .section-title):not(#_pdf):not(#_pdf) {
+  break-after: avoid !important; page-break-after: avoid !important;
+}
 thead { display: table-header-group; }
 """.strip()
 
@@ -344,7 +347,7 @@ W.apply = function(css, sel, grid, runs, avoidSel, spanSel, heading){
 
 ANALYSIS_KEYS = (
     "page_size", "orientation", "margin_top", "margin_right", "margin_bottom",
-    "margin_left", "scale", "flatten_chrome", "avoid_breaks",
+    "margin_left", "scale", "flatten_chrome", "avoid_breaks", "ignore_forced_breaks",
     "avoid_break_selectors", "hide_selectors", "custom_css", "grid_columns",
     "column_target", "column_span_selectors",
 )
@@ -408,6 +411,16 @@ def build_pdf_css(s: dict, mode: str = "normal") -> str:
         parts.append(FLATTEN_CSS)
     if int(s["scale"]) != 100:
         parts.append(f"html {{ zoom: {int(s['scale']) / 100:.4f}; }}")
+    # The page's own print CSS must not override the Studio's page-break options.
+    # :not(#_pdf) raises specificity so that these beat the page's class rules.
+    every = "html *:not(#_pdf), html *:not(#_pdf)::before, html *:not(#_pdf)::after"
+    if s["ignore_forced_breaks"]:
+        parts.append(
+            f"{every} {{ break-before: auto !important; page-break-before: auto !important; "
+            "break-after: auto !important; page-break-after: auto !important; }"
+        )
+    if not s["avoid_breaks"]:
+        parts.append(f"{every} {{ break-inside: auto !important; page-break-inside: auto !important; }}")
     cols = int(s["columns"])
     if cols > 1 and mode in ("normal", "scoped", "after"):
         if mode == "normal":
@@ -416,8 +429,8 @@ def build_pdf_css(s: dict, mode: str = "normal") -> str:
             target = "[data-pdf-cols-wrap]"
         if mode == "scoped" and s["column_new_page"]:
             parts.append(
-                "[data-pdf-cols-first] { break-before: page; }\n"
-                "[data-pdf-cols-last] { break-after: page; }"
+                "[data-pdf-cols-first]:not(#_pdf):not(#_pdf) { break-before: page !important; }\n"
+                "[data-pdf-cols-last]:not(#_pdf):not(#_pdf) { break-after: page !important; }"
             )
         parts.append(
             f"[data-pdf-unflex] {{ display: block !important; }}\n"

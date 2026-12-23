@@ -585,7 +585,7 @@ class CanvasActionMenuBuilder:
 
         act_edit_text = menu.addAction(
             svg_icon(SVG_EDIT, color=ACCENT, size=15),
-            "Edit Text",
+            "Edit Text\tAlt+E",
         )
         act_edit_text.triggered.connect(lambda _=False: self._route_to_edit_tool("edit", pos))
         menu.addSeparator()

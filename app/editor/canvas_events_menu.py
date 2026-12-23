@@ -261,8 +261,17 @@ class CanvasContextMenuMixin:
         act_add_text = menu.addAction(svg_icon(SVG_FONT, color=ACCENT, size=15), "Add Text\tAlt+T")
         act_add_text.triggered.connect(lambda _=False: _trigger_add_text())
 
-        act_edit_text = menu.addAction(svg_icon(SVG_EDIT, color=ACCENT, size=15), "Edit Text")
-        if span:
+        edit_text_on = (
+            tab is not None
+            and getattr(tab, "_mode_idx", None) == 1
+            and not c.is_add_text_mode()
+        )
+        edit_text_label = "Turn Off Edit Text" if edit_text_on else "Edit Text"
+        act_edit_text = menu.addAction(svg_icon(SVG_EDIT, color=ACCENT, size=15), edit_text_label + "\tAlt+E")
+        if edit_text_on:
+            from app.mode_shortcuts import toggle_edit_text
+            act_edit_text.triggered.connect(lambda _=False, w=c.window(): toggle_edit_text(w))
+        elif span:
             act_edit_text.triggered.connect(
                 lambda _=False, s=span, p=page_idx: (
                     _activate_mode(1, "edit"),

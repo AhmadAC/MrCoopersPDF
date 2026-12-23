@@ -24,6 +24,8 @@ from shiboken6 import isValid
 
 from app.constants import ACCENT
 from app.editor.canvas_inline_keys import handle_inline_ctrl_key, note_focus_lost
+from app.editor.font_fit import fit_fields, fit_scale, make_fit
+from app.utils_fonts import register_office_font
 
 _EFFECT_KEYS = (
     "shadow_enabled",
@@ -55,6 +57,10 @@ def _resolve_font_family(fname: str) -> str:
                 return fam
     except Exception:
         pass
+
+    office_family = register_office_font(fname)
+    if office_family:
+        return office_family
 
     fn = fname.strip().lower()
     if "times" in fn or "serif" in fn or "roman" in fn:
@@ -106,6 +112,15 @@ def build_canvas_qfont(
     if italic or "italic" in fn_low or "oblique" in fn_low:
         fnt.setItalic(True)
     return fnt
+
+
+def qt_fit_scale(device, source: dict | None, font_name: str, bold: bool, italic: bool) -> float:
+    """Shrink factor that keeps a substitute screen font as wide as the original PDF text."""
+    def measure(text: str, size: float) -> float:
+        fnt = build_canvas_qfont(device, font_name, size, 1.0, bold, italic)
+        return QFontMetricsF(fnt, device).horizontalAdvance(text)
+
+    return fit_scale(source, font_name, measure)
 
 
 def _find_tab_editar(canvas):
@@ -622,6 +637,12 @@ class CanvasInlineTextManager:
                 return
         self.mode = "edit"
         self.span = dict(span)
+        if target_overlay is None:
+            self.span.update(make_fit(
+                span.get("text", ""), span["bbox"],
+                float(span.get("size") or span.get("font_size") or 0), span.get("font", "Helvetica")))
+        else:
+            self.span.update(fit_fields(target_overlay))
         self.target_overlay = target_overlay
         self.page_idx = page_idx
         self.original_text = span.get("text", "")
@@ -870,7 +891,9 @@ class CanvasInlineTextManager:
             fx = self.insert_effects
 
         # New base font for the box (also refreshes the editor's default font / stylesheet).
-        fnt = build_canvas_qfont(c, new_font, new_size, z, bool(new_flags & 16), bool(new_flags & 2))
+        fit = qt_fit_scale(
+            c, self.span, new_font, bool(new_flags & 16), bool(new_flags & 2)) if edit_mode else 1.0
+        fnt = build_canvas_qfont(c, new_font, new_size * fit, z, bool(new_flags & 16), bool(new_flags & 2))
         self._apply_edit_stylesheet(fnt, bg_style)
         self.edit.apply_uniform_style(fnt, _color_value_to_qcolor(box_color), preserve_runs=True, rescale_only=True)
 
@@ -901,7 +924,7 @@ class CanvasInlineTextManager:
             sel = QTextCharFormat()
             any_sel = False
             if "size" in attrs:
-                sel.setFontPointSize(build_canvas_qfont(c, new_font, size, z).pointSizeF())
+                sel.setFontPointSize(build_canvas_qfont(c, new_font, size * fit, z).pointSizeF())
                 any_sel = True
             if "bold" in attrs:
                 sel.setFontWeight(QFont.Weight.Bold if bold else QFont.Weight.Normal)
@@ -974,6 +997,7 @@ class CanvasInlineTextManager:
         flags = int(ov.get("flags", 0) or 0)
         font = ov.get("font", "Helvetica")
         base_b, base_i = bool(flags & 16), bool(flags & 2)
+        fit = qt_fit_scale(c, ov, font, base_b, base_i)
         text = ov.get("new_text") if ov.get("type") == "text_edit" else ov.get("text")
         text = text if text is not None else (ov.get("text") or "")
         runs = ov.get("runs")
@@ -993,7 +1017,7 @@ class CanvasInlineTextManager:
             w = 0.0
             for run in line:
                 rf = build_canvas_qfont(
-                    c, font, float(run.get("size") or base_size), 1.0,
+                    c, font, float(run.get("size") or base_size) * fit, 1.0,
                     bool(run.get("bold", base_b)), bool(run.get("italic", base_i)),
                 )
                 fm = QFontMetricsF(rf)
@@ -1002,7 +1026,7 @@ class CanvasInlineTextManager:
                     asc0 = max(asc0, fm.ascent())
             max_w = max(max_w, w)
         if asc0 <= 0:
-            asc0 = QFontMetricsF(build_canvas_qfont(c, font, base_size, 1.0, base_b, base_i)).ascent()
+            asc0 = QFontMetricsF(build_canvas_qfont(c, font, base_size * fit, 1.0, base_b, base_i)).ascent()
         step = float(ov.get("line_step") or 0) or base_size * 1.2
         return max(20.0, max_w), max(12.0, step * max(1, len(lines))), asc0
 
@@ -1106,7 +1130,8 @@ class CanvasInlineTextManager:
         fname = span.get("font", "")
         bold = bool((flags & 16) or "bold" in fname.lower())
         italic = bool((flags & 2) or "italic" in fname.lower() or "oblique" in fname.lower())
-        fnt = build_canvas_qfont(self.canvas, fname, sz, z, bold, italic)
+        fit = qt_fit_scale(self.canvas, span, fname, bold, italic)
+        fnt = build_canvas_qfont(self.canvas, fname, sz * fit, z, bold, italic)
 
         qcol = _color_value_to_qcolor(span.get("color", 0))
         is_added_overlay = bool(self.target_overlay and self.target_overlay.get("type") == "text")
@@ -1301,6 +1326,7 @@ class CanvasInlineTextManager:
                 target_ov["size"] = span_size
                 target_ov["font_size"] = span_size
                 target_ov["flags"] = base_flags
+                target_ov.update(fit_fields(span))
                 target_ov["line_step"] = float(line_step_px / z)
                 for k in _EFFECT_KEYS:
                     if k in cur_effects:
@@ -1359,6 +1385,7 @@ class CanvasInlineTextManager:
                 "origin": list(span.get("origin", (bb[0], bb[3]))),
                 "_font_changed": bool(font_name != orig_font),
             }
+            edit.update(fit_fields(span))
             for k in _EFFECT_KEYS:
                 if k in cur_effects:
                     edit[k] = cur_effects[k]

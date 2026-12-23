@@ -6,6 +6,7 @@ import html
 import logging
 import os
 
+from app.editor.font_fit import fit_scale
 from app.utils import find_system_font_file
 
 _log = logging.getLogger(__name__)
@@ -252,6 +253,18 @@ def _warn_if_downscaled(htmlbox_result, edit: dict, warn_fn) -> None:
                 _log.exception("text-fit warn_fn raised")
 
 
+def _pdf_fit_scale(fitz, edit: dict, arch, ref) -> float:
+    """Shrink factor for the font that will actually be written into the PDF."""
+    def measure(text: str, size: float) -> float:
+        if arch is not None:
+            probe = fitz.Font(fontbuffer=arch.read_entry(ref))
+        else:
+            probe = fitz.Font(_base14_fontname(edit))
+        return probe.text_length(text, fontsize=size)
+
+    return fit_scale(edit, edit.get("font", "Helvetica"), measure)
+
+
 def _build_html_body(edit: dict, new_txt: str) -> str:
     runs = edit.get("runs")
     if runs:
@@ -300,6 +313,13 @@ def _reinsert_edited_text(fitz, doc, page, edit: dict, warn_fn=None, *, redact: 
 
     if not new_txt:
         return False
+
+    fit = _pdf_fit_scale(fitz, edit, arch, ref)
+    if fit != 1.0:
+        size *= fit
+        if edit.get("runs"):
+            edit = dict(edit, runs=[
+                dict(r, size=float(r["size"]) * fit) if r.get("size") else r for r in edit["runs"]])
 
     color_hex = _text_edit_color_hex(edit)
     rect = _text_edit_layout_rect(fitz, page, edit, size)

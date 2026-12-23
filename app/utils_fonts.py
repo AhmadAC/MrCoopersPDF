@@ -13,6 +13,66 @@ import sys
 from PySide6.QtGui import QFontDatabase
 
 _FONT_FILE_CACHE: dict[tuple[str, bool, bool], str | None] = {}
+_OFFICE_FONTS: dict[tuple[str, bool, bool], str] | None = None
+_OFFICE_QT_FAMILIES: dict[str, str | None] = {}
+
+
+def _split_font_name(name: str) -> tuple[str, bool, bool]:
+    """'ABCDEF+Aptos-BoldItalic' -> ('aptos', True, True)."""
+    s = re.sub(r"[^a-z0-9]", "", (name or "").split("+")[-1].lower())
+    bold = italic = False
+    changed = True
+    while changed:
+        changed = False
+        for suf in ("regular", "bold", "italic", "oblique", "mt", "ps"):
+            if s.endswith(suf) and len(s) - len(suf) >= 3:
+                s = s[:-len(suf)]
+                bold = bold or suf == "bold"
+                italic = italic or suf in ("italic", "oblique")
+                changed = True
+    return s, bold, italic
+
+
+def _office_fonts() -> dict[tuple[str, bool, bool], str]:
+    """Fonts Microsoft Office downloads on demand (Aptos, ...). Windows does not register these."""
+    global _OFFICE_FONTS
+    if _OFFICE_FONTS is not None:
+        return _OFFICE_FONTS
+    _OFFICE_FONTS = {}
+    local = os.environ.get("LOCALAPPDATA", "")
+    root = os.path.join(local, "Microsoft", "FontCache", "4", "CloudFonts") if local else ""
+    if not os.path.isdir(root):
+        return _OFFICE_FONTS
+    import fitz
+    for folder, _dirs, files in os.walk(root):
+        for fn in files:
+            if os.path.splitext(fn)[1].lower() not in (".ttf", ".otf"):
+                continue
+            path = os.path.join(folder, fn)
+            with contextlib.suppress(Exception):
+                _OFFICE_FONTS.setdefault(_split_font_name(fitz.Font(fontfile=path).name), path)
+    return _OFFICE_FONTS
+
+
+def find_office_font_file(name: str, bold: bool = False, italic: bool = False) -> str | None:
+    family, name_bold, name_italic = _split_font_name(name)
+    return _office_fonts().get((family, bold or name_bold, italic or name_italic))
+
+
+def register_office_font(name: str) -> str | None:
+    """Load every face of an Office cloud font into Qt and return its Qt family name."""
+    family = _split_font_name(name)[0]
+    if family not in _OFFICE_QT_FAMILIES:
+        qt_family = None
+        for (fam, _b, _i), path in _office_fonts().items():
+            if fam != family:
+                continue
+            font_id = QFontDatabase.addApplicationFont(path)
+            if font_id >= 0:
+                names = QFontDatabase.applicationFontFamilies(font_id)
+                qt_family = qt_family or (names[0] if names else None)
+        _OFFICE_QT_FAMILIES[family] = qt_family
+    return _OFFICE_QT_FAMILIES[family]
 
 
 def find_system_font_file(family: str, bold: bool = False, italic: bool = False) -> str | None:
@@ -22,6 +82,11 @@ def find_system_font_file(family: str, bold: bool = False, italic: bool = False)
     cache_key = (family.strip().lower(), bool(bold), bool(italic))
     if cache_key in _FONT_FILE_CACHE:
         return _FONT_FILE_CACHE[cache_key]
+
+    office = find_office_font_file(family, bold, italic)
+    if office:
+        _FONT_FILE_CACHE[cache_key] = office
+        return office
 
     fam_lower = family.strip().lower()
 

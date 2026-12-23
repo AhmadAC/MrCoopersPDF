@@ -394,7 +394,7 @@ class HtmlToPdfDialog(QDialog):
         lay.setContentsMargins(4, 4, 8, 4)
 
         # Page group
-        g = QGroupBox("Page")
+        g = QGroupBox()
         f = QFormLayout(g)
         self.cb_size = SafeComboBox()
         self.cb_size.addItems(list(PAGE_SIZES.keys()))
@@ -429,7 +429,7 @@ class HtmlToPdfDialog(QDialog):
         lay.addWidget(g)
 
         # Rendering group
-        g2 = QGroupBox("Rendering")
+        g2 = QGroupBox()
         v2 = QVBoxLayout(g2)
         self.chk_bg = QCheckBox("Print backgrounds")
         self.chk_bg.toggled.connect(lambda v: self._set("print_backgrounds", v))
@@ -442,7 +442,7 @@ class HtmlToPdfDialog(QDialog):
         lay.addWidget(g2)
 
         # Columns group
-        gc = QGroupBox("Columns")
+        gc = QGroupBox()
         fc = QFormLayout(gc)
         self.sp_cols = SafeSpinBox()
         self.sp_cols.setRange(1, 3)
@@ -496,7 +496,7 @@ class HtmlToPdfDialog(QDialog):
         lay.addWidget(gc)
 
         # Page numbers group
-        gp = QGroupBox("Page numbers")
+        gp = QGroupBox()
         fp = QFormLayout(gp)
         self.chk_pn = QCheckBox("Add page numbers")
         self.chk_pn.toggled.connect(lambda v: self._set("page_numbers", v))
@@ -517,7 +517,7 @@ class HtmlToPdfDialog(QDialog):
         lay.addWidget(gp)
 
         # Page breaks group
-        g3 = QGroupBox("Page breaks")
+        g3 = QGroupBox()
         v3 = QVBoxLayout(g3)
         self.chk_avoid = QCheckBox("Keep these elements from splitting across pages")
         self.chk_avoid.toggled.connect(lambda v: self._set("avoid_breaks", v))
@@ -527,25 +527,30 @@ class HtmlToPdfDialog(QDialog):
         self.txt_avoid.textChanged.connect(
             lambda: self._set("avoid_break_selectors", self.txt_avoid.toPlainText())
         )
+        self.chk_forced = QCheckBox("Ignore forced page breaks (less blank space)")
+        self.chk_forced.setToolTip("Drop the HTML file's own 'start a new page here' rules")
+        self.chk_forced.toggled.connect(lambda v: self._set("ignore_forced_breaks", v))
+        v3.addWidget(self.chk_forced)
         v3.addWidget(self.chk_avoid)
         v3.addWidget(self.txt_avoid)
         lay.addWidget(g3)
 
         # Hide
-        g4 = QGroupBox("Hide elements in PDF")
+        g4 = QGroupBox()
         v4 = QVBoxLayout(g4)
         self.txt_hide = QLineEdit()
-        self.txt_hide.setPlaceholderText("e.g. .quiz-header, button, nav")
+        self.txt_hide.setPlaceholderText("Hide in PDF, e.g. .quiz-header, button, nav")
         self.txt_hide.textChanged.connect(lambda v: self._set("hide_selectors", v))
         v4.addWidget(self.txt_hide)
         lay.addWidget(g4)
 
         # Custom CSS
-        g5 = QGroupBox("Custom CSS (PDF only)")
+        g5 = QGroupBox()
         v5 = QVBoxLayout(g5)
         self.txt_css = QPlainTextEdit()
         self.txt_css.setStyleSheet("font-family: Consolas, 'Courier New', monospace;")
         self.txt_css.setMinimumHeight(140)
+        self.txt_css.setPlaceholderText("Custom CSS (PDF only)")
         self.txt_css.textChanged.connect(
             lambda: self._set("custom_css", self.txt_css.toPlainText())
         )
@@ -641,6 +646,7 @@ class HtmlToPdfDialog(QDialog):
             f"QPushButton#studio_view_editor_btn {{ background: #10B981; color: #FFFFFF; border: 1px solid #059669; border-radius: 6px; font-weight: 700; padding: 6px 16px; }}"
             f"QPushButton#studio_view_editor_btn:hover:enabled {{ background: #059669; }}"
             f"QPushButton#studio_view_editor_btn:disabled {{ background: {'#3A3D40' if dark else '#CBD5E1'}; border-color: {'#4A4D50' if dark else '#CBD5E1'}; color: {'#777777' if dark else '#94A3B8'}; }}"
+            f"QGroupBox {{ margin-top: 0px; padding-top: 6px; }}"
             f"QStatusBar {{ background: {bg_side}; border-top: 1px solid {brd}; color: {sec}; }}"
             f"QPdfView {{ background: {bg_card}; border: 1px solid {brd}; border-radius: 4px; }}"
         )
@@ -685,6 +691,7 @@ class HtmlToPdfDialog(QDialog):
         self.chk_bg.setChecked(bool(s["print_backgrounds"]))
         self.chk_exact.setChecked(bool(s["exact_colors"]))
         self.chk_flat.setChecked(bool(s["flatten_chrome"]))
+        self.chk_forced.setChecked(bool(s["ignore_forced_breaks"]))
         self.chk_avoid.setChecked(bool(s["avoid_breaks"]))
         self.txt_avoid.setPlainText(s["avoid_break_selectors"])
         self.txt_hide.setText(s["hide_selectors"])

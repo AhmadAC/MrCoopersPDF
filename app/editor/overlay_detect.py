@@ -11,6 +11,7 @@ import fitz
 from PySide6.QtCore import QPoint, QRect
 
 from app.editor.canvas_render1 import _NOTE_ICON_SIZE
+from app.editor.font_fit import make_fit
 from app.editor.overlay_geometry import (
     _sample_bg_color,
     _serialize_drawing_items,
@@ -567,6 +568,8 @@ class OverlayDetectorMixin:
                     "_bg_color": _sample_bg_color(page, r),
                     "_dirty": False,
                     "_name": f"Text: {disp_txt}",
+                    # Only a one-span block has a width that describes its text.
+                    **(make_fit(full_txt, bb, sz, font_name) if len(spans) == 1 else {}),
                 }
                 c._overlays.append(entry)
         except Exception:
@@ -716,6 +719,7 @@ class OverlayDetectorMixin:
             "_bg_color": _sample_bg_color(page, fitz.Rect(bb)),
             "_dirty": False,
             "_name": f"Text: {disp_txt}",
+            **make_fit(txt, bb, span_size, font_name),
         }
         c._overlays.append(entry)
         return entry

@@ -588,7 +588,9 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         QShortcut(QKeySequence("Ctrl+Shift+P"), self, self._show_command_palette)
         QShortcut(QKeySequence("Ctrl+Shift+T"), self, self._show_manage_tabs_dialog)
         QShortcut(QKeySequence("Ctrl+Shift+B"), self, self._toggle_vertical_tabs)
-        QShortcut(QKeySequence("Ctrl+I"), self, self._open_import_menu)
+        sc_import = QShortcut(QKeySequence("Ctrl+I"), self, self._open_import_menu)
+        sc_import.setContext(Qt.ShortcutContext.ApplicationShortcut)  # also from the HTML studio window
+        sc_import.setAutoRepeat(False)
         sc_pane = QShortcut(QKeySequence("Alt+B"), self, self._toggle_tab_pane)
         sc_pane.setContext(Qt.ShortcutContext.ApplicationShortcut)
         for seq, step in (("Alt+Up", -1), ("Alt+Left", -1), ("Alt+Down", 1), ("Alt+Right", 1)):

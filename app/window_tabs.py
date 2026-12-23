@@ -35,12 +35,13 @@ from PySide6.QtWidgets import (
     QTabBar,
     QVBoxLayout,
     QWidget,
+    QFileDialog,
 )
 from shiboken6 import isValid
 
 from app.nav_config import _NAV_KEYS
 from app.viewer.html_preview import is_html
-from app.constants import ACCENT, TEXT_PRI, _LP, _LQ
+from app.constants import ACCENT, DESKTOP, TEXT_PRI, _LP, _LQ
 from app.i18n import _update_config, add_recent_file, t
 from app.tools.import_pdf import convert_file_to_pdf
 from app.utils import (
@@ -638,12 +639,15 @@ class WindowTabsMixin(_Base):
         self._set_vertical_tabs(not getattr(self, "_vertical_tabs_enabled", False))
 
     def _open_import_menu(self) -> None:
-        """Ctrl+I: open the Import tool."""
-        for i, (key, _icon, _cls) in enumerate(_NAV_KEYS):
-            if key == "nav.import":
-                if getattr(self, "_current_tool", -1) != i:
-                    self._activate_tool(i)
-                return
+        """Ctrl+I: pick an HTML file and open it in HTML to PDF Studio (side panes stay as they are)."""
+        path, _ = QFileDialog.getOpenFileName(
+            QApplication.activeWindow() or self,
+            "Import HTML",
+            DESKTOP,
+            "HTML Files (*.html *.htm *.xhtml)",
+        )
+        if path:
+            self._open_html_studio(os.path.abspath(path))
 
     def _cycle_tab(self, step: int) -> None:
         """Alt+Arrow: select the previous/next open tab (wraps around) while vertical tabs are on."""
